@@ -139,7 +139,7 @@ Popup {
                                     anchors.fill: parent
                                     anchors.margins: pc.on ? 2.5 : 1
                                     color: pc.modelData.paperColor || "#fffdf7"
-                                    source: pc.modelData.thumbnail || ""
+                                    source: root.canvas.thumbOf(pc.index)
                                     radiusTopLeft: 4; radiusTopRight: 4; radiusBottomLeft: 4; radiusBottomRight: 4
                                 }
                                 // Picked: a tick.

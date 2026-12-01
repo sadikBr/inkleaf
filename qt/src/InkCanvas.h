@@ -475,6 +475,13 @@ private:
     QRectF detailRect;
     double paperScale = 0, detailScale = 0;
     bool paperDirty = false, detailDirty = false;
+    /// A PDF page being drawn on the renderer's thread: at what scale (0: none),
+    /// and for the zoomed-in part, where.
+    double paperPending = 0, detailPending = 0;
+    /// Its pictures were let go (far from the view): the GPU's go too.
+    bool paperDropped = false;
+    QRectF detailPendingRect;
+    bool hasPdf() const { return !meta["backgroundAsset"].toString().isEmpty() && !meta["backgroundPage"].isNull(); }
   };
   /// A gesture as the canvas sees it (the editor core has the details).
   struct Gesture {
@@ -545,7 +552,7 @@ private:
   QJsonArray sceneJson(int index);
   QImage paperWithBackground(const Page& p, double scale, QRectF region);
   /// The library picture of page `i` (paper and items as drawn), stored with the page.
-  void storeThumbnail(int i);  // papers and element pictures for what's in view
+  void storeThumbnail(int i, const QImage* pdf = nullptr);  // papers and element pictures for what's in view
 
   // Input
   void press(QPointF screen, float pressure, bool stylus, const QString& toolOverride, bool touch, Qt::KeyboardModifiers mods);
@@ -683,10 +690,23 @@ private:
     QString label;
   };
   QHash<int, PageOp> m_ops;
+  /// Whole thumbnails lately shown (by page id), the latest last.
+  mutable QHash<QString, QString> m_thumbs;
+  mutable QStringList m_thumbOrder;
+  void rememberThumb(const QString& id, const QString& url) const;
+  /// pages(), built once per change of the pages.
+  mutable QVariantList m_pagesCache;
+  mutable bool m_pagesCached = false;
   int m_nextOp = 0;
   void recordPageOp(const QString& kind, const QJsonObject& data, const QString& label);
   /// The page changes that no longer make sense (`drop` says which) are left out of the history.
   void dropPageOps(const std::function<bool(const PageOp&)>& drop);
+  /// Page `i`'s paper (its PDF page drawn on the renderer's thread, then added)
+  /// at `scale`; `detail`: the zoomed-in part `region`. Until then: what it had,
+  /// or the paper alone.
+  void askBackground(int i, double scale, QRectF region, bool detail);
+  /// PDF pages' thumbnails being drawn (by page id).
+  QSet<QString> m_thumbPending;
   /// Scrolls so the part of page `page` just undone or redone shows (if it doesn't).
   void showChange(int page, double x, double y, double w, double h);
   /// Carries out (forward) or takes back a page change; false if it couldn't.

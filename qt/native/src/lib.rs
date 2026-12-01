@@ -78,7 +78,14 @@ impl Core {
             "setNotebookFavourite" => to(&db.set_notebook_favourite(&a.s("id")?, a.b("favourite")?)?),
             "duplicateNotebook" => to(&db.duplicate_notebook(&a.s("id")?)?),
             // pages and their content
-            "pages" => to(&db.pages(&a.s("notebookId")?)?),
+            "pages" => {
+                if a.get("brief").and_then(Value::as_bool).unwrap_or(false) {
+                    to(&db.pages_brief(&a.s("notebookId")?)?)
+                } else {
+                    to(&db.pages(&a.s("notebookId")?)?)
+                }
+            }
+            "pageThumbnail" => to(&db.page_thumbnail(&a.s("pageId")?)?),
             "addPage" => to(&db.add_page(&a.s("notebookId")?, a.opt_i("index"), a.opt_s("template").as_deref())?),
             "duplicatePage" => to(&db.duplicate_page(&a.s("pageId")?)?),
             "copyPageTo" => to(&db.copy_page_to(&a.s("pageId")?, &a.s("notebookId")?)?),

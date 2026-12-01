@@ -7,6 +7,7 @@ section here before it can be published (`scripts/check-version.py`).
 
 ## 0.22.3
 
+- Long PDFs (hundreds of pages) open in a moment and scroll smoothly: their pages are drawn in the background, so writing and scrolling never wait for them; pages far from where you are let go of their pictures, so memory stays low; and the page thumbnails are made in the background too, then read only as they're shown.
 - Undo and redo are one history, in the order things happened: page changes (added, deleted, moved, paper) and what you wrote come back exactly in turn, however long you've been working. Undo could take back adding a page before what you'd written on it since, losing the page; it can't any more, and a new page taken back with anything on it (or written on it before) goes to Recently deleted, where redo finds it again.
 - Undo and redo show what they changed: the page scrolls to it when it's out of sight.
 - Renaming a notebook or changing its cover keeps what you can undo; tapping into a text box and leaving it as it was no longer clears what you can redo; and nothing undone comes back after something new is done.

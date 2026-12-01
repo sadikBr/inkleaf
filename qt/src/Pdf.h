@@ -8,6 +8,7 @@
 #include <QRectF>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -51,9 +52,35 @@ public:
   /// Where `what` is on a page: each match's rectangles, in page units of the PDF page.
   std::vector<std::vector<QRectF>> find(const QString& asset, int page, const QString& what);
 
+  /// The asset's file in the cache folder (copied there first), or "" if it can't be had.
+  QString filePath(const QString& asset);
+
 private:
   PdfFile* doc(const QString& asset);
   QHash<QString, std::shared_ptr<PdfFile>> m_docs;
+  QHash<QString, std::vector<QSizeF>> m_sizes;
+};
+
+/// Draws PDF pages away from the GUI thread, so a long PDF never holds up
+/// scrolling or writing: the newest ask first (the page just scrolled to),
+/// what's on screen before thumbnails, and an ask that was overtaken by a
+/// newer one for the same thing (`key`) dropped.
+class PdfRenderQueue {
+public:
+  static PdfRenderQueue& instance();
+  enum Priority { View, Thumbnail };
+  /// Page `page` of `asset` drawn `scale` pixels per page unit (only `region`
+  /// when it isn't empty); `done` gets it on the GUI thread, if `receiver` is still there.
+  void request(const QString& key, Priority priority, const QString& asset, int page, double scale, QRectF region, QObject* receiver,
+               std::function<void(const QImage&)> done);
+  /// Asks still waiting, of one priority.
+  int waiting(Priority priority) const;
+  ~PdfRenderQueue();
+
+private:
+  PdfRenderQueue();
+  struct Impl;
+  std::unique_ptr<Impl> d;
 };
 
 /// The PDF import queue with its progress (for the library's import panel).

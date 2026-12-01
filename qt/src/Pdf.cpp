@@ -24,6 +24,11 @@
 #include <QBuffer>
 
 #include "Core.h"
+#include <QPointer>
+#include <condition_variable>
+#include <deque>
+#include <mutex>
+#include <thread>
 
 namespace {
 constexpr double kUnitsPerPoint = 96.0 / 72.0;
@@ -149,29 +154,152 @@ std::unique_ptr<PdfFile> PdfFile::open(const QString&, Error* error) {
 }
 #endif
 
-PdfFile* PdfDocs::doc(const QString& asset) {
-  if (auto it = m_docs.constFind(asset); it != m_docs.constEnd()) return it->get();
+QString PdfDocs::filePath(const QString& asset) {
   const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/pdf";
   QDir().mkpath(dir);
   const QString file = dir + "/" + QString(asset).replace('/', '_') + ".pdf";
   if (!QFileInfo::exists(file)) {
     QString err;
     const QByteArray bytes = InkleafCore::instance()->callBytes("assetBytes", {{"id", asset}}, &err);
-    if (bytes.isEmpty()) return nullptr;
-    QFile f(file);
-    if (!f.open(QIODevice::WriteOnly)) return nullptr;
-    f.write(bytes);
+    if (bytes.isEmpty()) return {};
+    // (Whole or not at all: the renderer's thread may open it.)
+    QFile f(file + ".part");
+    if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size()) return {};
+    f.close();
+    if (!QFile::rename(file + ".part", file)) return {};
   }
+  return file;
+}
+
+PdfFile* PdfDocs::doc(const QString& asset) {
+  if (auto it = m_docs.constFind(asset); it != m_docs.constEnd()) return it->get();
+  const QString file = filePath(asset);
+  if (file.isEmpty()) return nullptr;
   std::shared_ptr<PdfFile> d = PdfFile::open(file);
   if (!d) return nullptr;
   m_docs.insert(asset, d);
+  // Every page's size at once (asked for often, page by page).
+  std::vector<QSizeF> sizes;
+  sizes.reserve(size_t(std::max(0, d->pageCount())));
+  for (int i = 0; i < d->pageCount(); ++i) sizes.push_back(d->pageSize(i) * kUnitsPerPoint);
+  m_sizes.insert(asset, std::move(sizes));
   return d.get();
 }
 
 QSizeF PdfDocs::pageSize(const QString& asset, int page) {
-  PdfFile* d = doc(asset);
-  if (!d || page < 0 || page >= d->pageCount()) return {};
-  return d->pageSize(page) * kUnitsPerPoint;
+  if (!doc(asset)) return {};
+  const std::vector<QSizeF>& sizes = m_sizes[asset];
+  return page >= 0 && page < int(sizes.size()) ? sizes[size_t(page)] : QSizeF();
+}
+
+// --- drawing pages on another thread ------------------------------------------------------
+
+struct PdfRenderQueue::Impl {
+  struct Ask {
+    QString key;
+    QString path;
+    int page = 0;
+    double scale = 1;
+    QRectF region;
+    QPointer<QObject> receiver;
+    std::function<void(const QImage&)> done;
+  };
+  mutable std::mutex lock;
+  std::condition_variable wake;
+  std::deque<Ask> asks[2];
+  bool stop = false;
+  std::thread worker;
+  // The worker's own open files (by path).
+  QHash<QString, std::shared_ptr<PdfFile>> files;
+
+  void run() {
+    for (;;) {
+      Ask a;
+      {
+        std::unique_lock<std::mutex> l(lock);
+        wake.wait(l, [&] { return stop || !asks[0].empty() || !asks[1].empty(); });
+        if (stop) {
+          // (Closed on the thread that opened them.)
+          l.unlock();
+          files.clear();
+          return;
+        }
+        auto& q = !asks[0].empty() ? asks[0] : asks[1];
+        a = std::move(q.back());
+        q.pop_back();
+      }
+      if (!a.receiver) continue;
+      std::shared_ptr<PdfFile> f = files.value(a.path);
+      if (!f) {
+        f = PdfFile::open(a.path);
+        if (f) files.insert(a.path, f);
+      }
+      QImage img;
+      if (f && a.page >= 0 && a.page < f->pageCount()) {
+        const QSizeF units = f->pageSize(a.page) * kUnitsPerPoint;
+        const QSize full(int(std::ceil(units.width() * a.scale)), int(std::ceil(units.height() * a.scale)));
+        if (a.region.isEmpty()) {
+          img = f->render(a.page, full);
+        } else {
+          const QRect clip(int(a.region.x() * a.scale), int(a.region.y() * a.scale), int(std::ceil(a.region.width() * a.scale)), int(std::ceil(a.region.height() * a.scale)));
+          img = f->render(a.page, full, clip);
+        }
+      }
+      QObject* r = a.receiver.data();
+      if (!r) continue;
+      QMetaObject::invokeMethod(
+          r, [receiver = a.receiver, done = std::move(a.done), img = std::move(img)] {
+            if (receiver) done(img);
+          },
+          Qt::QueuedConnection);
+    }
+  }
+};
+
+PdfRenderQueue& PdfRenderQueue::instance() {
+  static PdfRenderQueue q;
+  return q;
+}
+
+PdfRenderQueue::PdfRenderQueue() : d(std::make_unique<Impl>()) {
+  d->worker = std::thread([this] { d->run(); });
+}
+
+PdfRenderQueue::~PdfRenderQueue() {
+  {
+    std::lock_guard<std::mutex> l(d->lock);
+    d->stop = true;
+  }
+  d->wake.notify_all();
+  if (d->worker.joinable()) d->worker.join();
+}
+
+void PdfRenderQueue::request(const QString& key, Priority priority, const QString& asset, int page, double scale, QRectF region, QObject* receiver,
+                             std::function<void(const QImage&)> done) {
+  const QString path = PdfDocs::instance().filePath(asset);
+  if (path.isEmpty()) return;
+  std::vector<Impl::Ask> dropped;
+  {
+    std::lock_guard<std::mutex> l(d->lock);
+    // A newer ask for the same thing takes the older one's place.
+    for (auto& q : d->asks)
+      q.erase(std::remove_if(q.begin(), q.end(), [&](const Impl::Ask& a) { return a.key == key; }), q.end());
+    auto& q = d->asks[priority];
+    q.push_back({key, path, page, scale, region, receiver, std::move(done)});
+    // Pages scrolled past long ago aren't wanted any more (they hear so: nothing drawn).
+    while (q.size() > (priority == View ? 24u : 400u)) {
+      dropped.push_back(std::move(q.front()));
+      q.pop_front();
+    }
+  }
+  d->wake.notify_one();
+  for (Impl::Ask& a : dropped)
+    if (a.receiver) QMetaObject::invokeMethod(a.receiver, [receiver = a.receiver, done = std::move(a.done)] { if (receiver) done(QImage()); }, Qt::QueuedConnection);
+}
+
+int PdfRenderQueue::waiting(Priority priority) const {
+  std::lock_guard<std::mutex> l(d->lock);
+  return int(d->asks[priority].size());
 }
 
 std::vector<PdfFile::Entry> PdfDocs::outline(const QString& asset) {

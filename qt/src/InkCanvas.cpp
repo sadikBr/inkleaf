@@ -48,6 +48,8 @@
 /// Page pictures drawn the current way start with this (a data: URL parameter):
 /// older ones are redrawn in the background.
 static constexpr const char* kThumbPrefix = "data:image/jpeg;v=2;base64,";
+/// How much of each thumbnail the pages come with (the core's THUMBNAIL_BRIEF).
+static constexpr int kThumbBrief = 48;
 
 namespace {
 constexpr float kPageGap = 28;     // page units between pages
@@ -150,6 +152,8 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
   connect(&m_prefetch, &QTimer::timeout, this, [this] {
     if (prefetchStep()) m_prefetch.start(15);
   });
+  // (Before anything that shows them hears of it.)
+  connect(this, &InkCanvas::pagesChanged, this, [this] { m_pagesCached = false; });
   m_thumbFill.setSingleShot(true);
   m_thumbFill.setInterval(250);
   // Pages without a picture yet (new pages, the daftar's, imported PDFs'):
@@ -170,15 +174,47 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
     std::stable_sort(order.begin(), order.end(), [here](int a, int b) { return std::abs(a - here) < std::abs(b - here); });
     QElapsedTimer spent;
     spent.start();
-    int done = 0;
+    int done = 0, drawn = 0;
     for (int i : order) {
+      Page& p = m_pages[size_t(i)];
+      // A PDF page: its PDF drawn on the renderer's thread, a few at a time
+      // (after the pages on screen), and the thumbnail made when it's back.
+      if (p.hasPdf()) {
+        if (m_thumbPending.contains(p.id) || PdfRenderQueue::instance().waiting(PdfRenderQueue::Thumbnail) >= 6) continue;
+        const double s = (p.tmpl.startsWith("cover") ? 420.0 : 300.0) / p.w;
+        const QString asset = p.meta["backgroundAsset"].toString();
+        const int bp = p.meta["backgroundPage"].toInt();
+        const QSizeF ps = PdfDocs::instance().pageSize(asset, bp);
+        if (ps.isEmpty()) {
+          storeThumbnail(i);
+          ++drawn;
+          continue;
+        }
+        const QString id = p.id;
+        m_thumbPending.insert(id);
+        PdfRenderQueue::instance().request(QString("%1/%2/t").arg(quintptr(this)).arg(id), PdfRenderQueue::Thumbnail, asset, bp, s * p.w / ps.width(), {}, this,
+                                           [this, id](const QImage& bg) {
+                                             m_thumbPending.remove(id);
+                                             const int at = pageIndexOf(id);
+                                             if (at >= 0 && !bg.isNull()) {
+                                               storeThumbnail(at, &bg);
+                                               ++m_thumbRev;
+                                               emit thumbsChanged();
+                                             }
+                                             if (!m_thumbFill.isActive()) m_thumbFill.start(40);
+                                           });
+        continue;
+      }
       storeThumbnail(i);
       ++done;
+      ++drawn;
       if (spent.elapsed() > 24) break;
     }
-    ++m_thumbRev;
-    emit thumbsChanged();
-    if (done < int(order.size())) m_thumbFill.start(40);
+    if (drawn) {
+      ++m_thumbRev;
+      emit thumbsChanged();
+    }
+    if (done < int(order.size()) && drawn) m_thumbFill.start(40);
   });
   m_settle.setSingleShot(true);
   m_settle.setInterval(160);
@@ -497,7 +533,7 @@ void InkCanvas::loadNotebook() {
   QJsonArray pages;
   if (!m_notebookId.isEmpty()) {
     QString err;
-    pages = InkleafCore::instance()->callJson("pages", {{"notebookId", m_notebookId}}, &err).toArray();
+    pages = InkleafCore::instance()->callJson("pages", {{"notebookId", m_notebookId}, {"brief", true}}, &err).toArray();
     if (!err.isEmpty()) emit message(err, true);
     m_ed = std::make_unique<ed::EditorCore>(pages);
     // Holding a stroke still turns it into a shape when the timer fires.
@@ -542,13 +578,30 @@ void InkCanvas::applyPages(const QJsonArray& pages) {
 }
 
 QString InkCanvas::thumbOf(int index) const {
-  return index >= 0 && index < int(m_pages.size()) ? m_pages[size_t(index)].meta["thumbnail"].toString() : QString();
+  if (index < 0 || index >= int(m_pages.size())) return {};
+  const Page& p = m_pages[size_t(index)];
+  // The pages come with each thumbnail only begun (hundreds of pictures would
+  // make a long PDF slow to open): the whole one is read when it's shown.
+  const QString t = p.meta["thumbnail"].toString();
+  if (t.size() > kThumbBrief) return t;
+  if (t.isEmpty()) return {};
+  if (auto it = m_thumbs.constFind(p.id); it != m_thumbs.constEnd()) return *it;
+  QString err;
+  const QString whole = InkleafCore::instance()->callJson("pageThumbnail", {{"pageId", p.id}}, &err).toString();
+  rememberThumb(p.id, whole);
+  return whole;
 }
 
 QVariantList InkCanvas::pages() const {
-  QVariantList out;
-  for (const Page& p : m_pages) out << p.meta.toVariantMap();
-  return out;
+  // Kept until the pages change: QML reads it for every page it looks at
+  // (`pages[i]`), and building it anew each time is slow with hundreds of pages.
+  if (!m_pagesCached) {
+    m_pagesCache.clear();
+    m_pagesCache.reserve(qsizetype(m_pages.size()));
+    for (const Page& p : m_pages) m_pagesCache << p.meta.toVariantMap();
+    m_pagesCached = true;
+  }
+  return m_pagesCache;
 }
 
 void InkCanvas::reloadPages(bool elementsToo) {
@@ -567,7 +620,7 @@ void InkCanvas::reloadPages(bool elementsToo) {
     }
   }
   QString err;
-  const QJsonArray pages = InkleafCore::instance()->callJson("pages", {{"notebookId", m_notebookId}}, &err).toArray();
+  const QJsonArray pages = InkleafCore::instance()->callJson("pages", {{"notebookId", m_notebookId}, {"brief", true}}, &err).toArray();
   if (!err.isEmpty()) return emit message(err, true);
   if (m_ed) m_ed->setPages(pages);
   applyPages(pages);
@@ -582,7 +635,7 @@ void InkCanvas::reloadCover() {
   // Only the cover changed (its title or design, in the store): its history
   // goes, every other page's stays.
   QString err;
-  const QJsonArray pages = InkleafCore::instance()->callJson("pages", {{"notebookId", m_notebookId}}, &err).toArray();
+  const QJsonArray pages = InkleafCore::instance()->callJson("pages", {{"notebookId", m_notebookId}, {"brief", true}}, &err).toArray();
   if (!err.isEmpty()) return emit message(err, true);
   m_ed->setPages(pages);
   applyPages(pages);
@@ -713,7 +766,7 @@ void InkCanvas::flush() {
   emit thumbsChanged();
 }
 
-void InkCanvas::storeThumbnail(int i) {
+void InkCanvas::storeThumbnail(int i, const QImage* pdf) {
   if (i < 0 || i >= int(m_pages.size())) return;
   Page& p = m_pages[i];
   if (!p.synced) syncPage(i);
@@ -723,7 +776,15 @@ void InkCanvas::storeThumbnail(int i) {
   const bool cover = p.tmpl.startsWith("cover");
   const double s = (cover ? 420.0 : 300.0) / p.w;
   QImage bg;
-  if (!p.meta["backgroundAsset"].toString().isEmpty() && !p.meta["backgroundPage"].isNull()) bg = paperWithBackground(p, s, {});
+  if (pdf) {
+    // The PDF page drawn already (on the renderer's thread): over the paper.
+    bg = draw::paperImage(p.tmpl, p.paper, p.w, p.h, s, {});
+    QPainter painter(&bg);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(QRectF(0, 0, bg.width(), bg.height()), *pdf);
+  } else if (p.hasPdf()) {
+    bg = paperWithBackground(p, s, {});
+  }
   const auto c = draw::renderPage(p.tmpl, p.paper, p.w, p.h, sceneJson(i), s, bg);
   QByteArray bytes;
   QBuffer buf(&bytes);
@@ -733,7 +794,15 @@ void InkCanvas::storeThumbnail(int i) {
   QString err;
   InkleafCore::instance()->callJson("setPageThumbnail", {{"pageId", p.id}, {"thumbnail", url}}, &err);
   if (!err.isEmpty()) return emit message(err, true);
-  p.meta["thumbnail"] = url;
+  rememberThumb(p.id, url);
+  p.meta["thumbnail"] = url.left(kThumbBrief);
+}
+
+void InkCanvas::rememberThumb(const QString& id, const QString& url) const {
+  // The most recent ones (a sidebar's worth and more).
+  if (!m_thumbs.contains(id)) m_thumbOrder.push_back(id);
+  m_thumbs.insert(id, url);
+  while (m_thumbOrder.size() > 160) m_thumbs.remove(m_thumbOrder.takeFirst());
 }
 
 // --- page operations -------------------------------------------------------------------
@@ -2393,9 +2462,10 @@ bool InkCanvas::prefetchStep() {
   for (int i = 0; i < int(m_pages.size()); ++i) {
     const Page& p = m_pages[i];
     const qreal d = p.top > viewBottom ? p.top - viewBottom : p.top + p.h < viewTop ? viewTop - (p.top + p.h) : 0;
-    bool ready = p.synced;
+    // (Far off, not even loaded: a long PDF would keep it busy for minutes.)
+    bool ready = p.synced || d > reach * 3;
     if (ready && d <= reach) {
-      ready = p.paperScale > 0;
+      ready = p.paperScale > 0 || p.paperPending > 0;
       for (const auto& it : p.items)
         if (ready && !it->mesh && it->scale <= 0) ready = false;
     }
@@ -2413,9 +2483,13 @@ bool InkCanvas::prefetchStep() {
   const double s = renderScale();
   if (p.paperScale <= 0) {
     const double full = std::min(s, kMaxTexture / double(std::max(p.w, p.h)));
-    p.paperImg = paperWithBackground(p, full, {});
-    p.paperScale = full;
-    p.paperDirty = true;
+    if (p.hasPdf()) {
+      askBackground(best, full, {}, false);
+    } else {
+      p.paperImg = paperWithBackground(p, full, {});
+      p.paperScale = full;
+      p.paperDirty = true;
+    }
   }
   for (auto& it : p.items) {
     if (it->mesh || it->scale > 0) continue;
@@ -2536,6 +2610,54 @@ QImage InkCanvas::paperWithBackground(const Page& p, double scale, QRectF region
   return img;
 }
 
+void InkCanvas::askBackground(int i, double scale, QRectF region, bool detail) {
+  if (i < 0 || i >= int(m_pages.size())) return;
+  Page& p = m_pages[size_t(i)];
+  if (!detail && p.paperPending == scale) return;
+  if (detail && p.detailPending == scale && p.detailPendingRect == region) return;
+  const QString asset = p.meta["backgroundAsset"].toString();
+  const int bp = p.meta["backgroundPage"].toInt();
+  const QSizeF ps = PdfDocs::instance().pageSize(asset, bp);
+  if (ps.isEmpty()) return;
+  // Something to show until it's drawn: the paper alone (the first time).
+  if (!detail && p.paperImg.isNull()) {
+    p.paperImg = draw::paperImage(p.tmpl, p.paper, p.w, p.h, std::min(scale, 0.5), {});
+    p.paperDirty = true;
+  }
+  (detail ? p.detailPending : p.paperPending) = scale;
+  if (detail) p.detailPendingRect = region;
+  const double fit = p.w / ps.width();
+  const QRectF pdfRegion = region.isEmpty() ? QRectF() : QRectF(region.x() / fit, region.y() / fit, region.width() / fit, region.height() / fit);
+  const QString id = p.id;
+  const QString key = QString("%1/%2/%3").arg(quintptr(this)).arg(id, detail ? "d" : "p");
+  PdfRenderQueue::instance().request(key, PdfRenderQueue::View, asset, bp, scale * fit, pdfRegion, this, [this, id, scale, region, detail](const QImage& bg) {
+    const int at = pageIndexOf(id);
+    if (at < 0) return;
+    Page& p = m_pages[size_t(at)];
+    // Asked again since (a new zoom): that one's answer counts.
+    if ((detail ? p.detailPending : p.paperPending) != scale || (detail && p.detailPendingRect != region)) return;
+    (detail ? p.detailPending : p.paperPending) = 0;
+    if (bg.isNull()) return refresh();  // (not drawn: asked again if still wanted)
+    QImage img = draw::paperImage(p.tmpl, p.paper, p.w, p.h, scale, region);
+    {
+      QPainter painter(&img);
+      painter.setRenderHint(QPainter::SmoothPixmapTransform);
+      painter.drawImage(QRectF(0, 0, img.width(), img.height()), bg);
+    }
+    if (detail) {
+      p.detailImg = std::move(img);
+      p.detailRect = region;
+      p.detailScale = scale;
+      p.detailDirty = true;
+    } else {
+      p.paperImg = std::move(img);
+      p.paperScale = scale;
+      p.paperDirty = true;
+    }
+    update();
+  });
+}
+
 void InkCanvas::renderPictures(bool missingOnly) {
   if (m_pages.empty()) return;
   const double s = renderScale();
@@ -2545,6 +2667,20 @@ void InkCanvas::renderPictures(bool missingOnly) {
   QElapsedTimer budget;
   budget.start();
   bool more = false;
+  // Pages far from the view let their pictures go (made again as they come
+  // near): a long PDF scrolled through would otherwise keep every page's.
+  const qreal keep = std::max<qreal>(screen * 10, 8000) * 1.5;
+  for (int i = 0; i < int(m_pages.size()); ++i) {
+    Page& p = m_pages[i];
+    const qreal d = p.top > viewBottom ? p.top - viewBottom : p.top + p.h < viewTop ? viewTop - (p.top + p.h) : 0;
+    if (d > keep && (!p.paperImg.isNull() || !p.detailImg.isNull())) {
+      p.paperImg = QImage();
+      p.detailImg = QImage();
+      p.paperScale = p.detailScale = 0;
+      p.paperDropped = true;
+      p.detailDirty = true;
+    }
+  }
   for (int i = 0; i < int(m_pages.size()); ++i) {
     Page& p = m_pages[i];
     const bool visible = p.top + p.h >= viewTop && p.top <= viewBottom;
@@ -2557,9 +2693,13 @@ void InkCanvas::renderPictures(bool missingOnly) {
     // The whole page, as sharp as fits one picture.
     const double full = std::min(s, kMaxTexture / double(std::max(p.w, p.h)));
     if (p.paperScale != full && !(missingOnly && p.paperScale > 0)) {
-      p.paperImg = paperWithBackground(p, full, {});
-      p.paperScale = full;
-      p.paperDirty = true;
+      if (p.hasPdf()) {
+        askBackground(i, full, {}, false);
+      } else {
+        p.paperImg = paperWithBackground(p, full, {});
+        p.paperScale = full;
+        p.paperDirty = true;
+      }
     }
     // Zoomed in further than that: the visible part, sharp.
     if (full < s * 0.99 && visible && !missingOnly) {
@@ -2567,10 +2707,15 @@ void InkCanvas::renderPictures(bool missingOnly) {
       const QRectF want = view.intersected(QRectF(0, 0, p.w, p.h));
       if (p.detailScale != s || !p.detailRect.contains(want)) {
         const QRectF r = want.adjusted(-want.width() * 0.25, -want.height() * 0.25, want.width() * 0.25, want.height() * 0.25).intersected(QRectF(0, 0, p.w, p.h));
-        p.detailImg = paperWithBackground(p, s, r);
-        p.detailRect = r;
-        p.detailScale = s;
-        p.detailDirty = true;
+        if (p.hasPdf()) {
+          // (Unless what's being drawn already covers it.)
+          if (!(p.detailPending == s && p.detailPendingRect.contains(want))) askBackground(i, s, r, true);
+        } else {
+          p.detailImg = paperWithBackground(p, s, r);
+          p.detailRect = r;
+          p.detailScale = s;
+          p.detailDirty = true;
+        }
       }
     } else if (p.detailScale != 0 && full >= s * 0.99) {
       p.detailScale = 0;
@@ -2597,6 +2742,18 @@ void InkCanvas::renderPictures(bool missingOnly) {
     }
   }
   if (more) QTimer::singleShot(0, this, [this] { refresh(); });
+  static const bool trace = qEnvironmentVariableIsSet("INKLEAF_TRACE");
+  if (trace) {
+    qint64 bytes = 0;
+    int held = 0, items = 0, synced = 0;
+    for (const Page& p : m_pages) {
+      if (!p.paperImg.isNull()) ++held, bytes += p.paperImg.sizeInBytes();
+      bytes += p.detailImg.sizeInBytes();
+      for (const auto& it : p.items) items++, bytes += it->image.sizeInBytes();
+      synced += p.synced;
+    }
+    qInfo("held pictures %d pages, %d items, %d synced, %.0f MB", held, items, synced, bytes / 1e6);
+  }
   update();
 }
 
@@ -3308,6 +3465,14 @@ QSGNode* InkCanvas::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
       }
     }
     QSGNode* detail = n.detail;
+    if (pg.paperDropped) {
+      QImage fill(1, 1, QImage::Format_ARGB32_Premultiplied);
+      fill.fill(Canvas::parseColor(pg.paper));
+      paper->setTexture(win->createTextureFromImage(fill));
+      paper->setRect(QRectF(0, 0, pg.w, pg.h));
+      paper->markDirty(QSGNode::DirtyMaterial);
+      pg.paperDropped = false;
+    }
     if (pg.paperDirty && !pg.paperImg.isNull()) {
       paper->setTexture(win->createTextureFromImage(pg.paperImg));
       paper->setRect(QRectF(0, 0, pg.w, pg.h));

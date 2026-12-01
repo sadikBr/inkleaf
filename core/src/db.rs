@@ -1434,6 +1434,48 @@ impl Db {
         Ok(pages.into_iter().map(|p| self.reveal_page(p, &lock)).collect())
     }
 
+    /// The pages, each thumbnail only begun (enough to tell its kind):
+    /// `page_thumbnail` gives one whole. A long PDF's pages, hundreds of
+    /// thumbnails, open quickly this way.
+    pub fn pages_brief(&self, notebook_id: &str) -> AppResult<Vec<Page>> {
+        let locked = {
+            let conn = self.conn();
+            ensure_exists(&conn, "notebooks", notebook_id)?;
+            notebook_lock(&conn, notebook_id)?.is_some()
+        };
+        if locked {
+            // (Encrypted: read whole, then cut.)
+            let mut pages = self.pages(notebook_id)?;
+            for p in &mut pages {
+                if let Some(t) = p.thumbnail.as_mut() {
+                    let cut = t.char_indices().nth(THUMBNAIL_BRIEF).map_or(t.len(), |(i, _)| i);
+                    t.truncate(cut);
+                }
+            }
+            return Ok(pages);
+        }
+        let conn = self.conn();
+        let mut stmt = conn.prepare(&format!(
+            "SELECT id, notebook_id, position, template, paper_color, width, height, favourite, substr(thumbnail, 1, {THUMBNAIL_BRIEF}), created_at, updated_at, background_asset, background_page, section
+             FROM pages WHERE notebook_id = ?1 ORDER BY position"
+        ))?;
+        let rows = stmt.query_map([notebook_id], page_from_row)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// One page's thumbnail, whole (`None` if it has none).
+    pub fn page_thumbnail(&self, page_id: &str) -> AppResult<Option<String>> {
+        let conn = self.conn();
+        let (_, lock) = page_notebook(&conn, page_id)?;
+        let t: Option<String> = conn.query_row("SELECT thumbnail FROM pages WHERE id = ?1", [page_id], |r| r.get(0))?;
+        drop(conn);
+        Ok(match (t, &lock) {
+            (Some(t), Some(_)) => self.key_of(&lock).and_then(|k| lock::decrypt_text(&k, &t).ok()),
+            (t, None) => t,
+            (None, _) => None,
+        })
+    }
+
     /// Inserts a page at `index` (clamped; `None` appends). When no template
     /// is given the neighbouring page's template and size are reused.
     pub fn add_page(
@@ -2521,6 +2563,9 @@ fn get_notebook(conn: &Connection, id: &str) -> AppResult<Notebook> {
     .ok_or_else(|| AppError::NotFound(id.to_string()))
 }
 
+/// How much of each thumbnail `pages_brief` gives (its kind, not its picture).
+const THUMBNAIL_BRIEF: usize = 48;
+
 fn page_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Page> {
     Ok(Page {
         id: r.get(0)?,
@@ -2663,6 +2708,27 @@ mod tests {
         assert!(db.notes_for_ai(Some(&nb.id), "", 10_000).unwrap().contains("[handwriting]") == false);
         db.lock_all();
         assert!(db.notes_for_ai(Some(&nb.id), "", 10_000).is_err());
+    }
+
+    #[test]
+    fn pages_come_brief_and_each_thumbnail_whole_on_asking() {
+        let db = db();
+        let nb = notebook(&db, "Textbook");
+        let page = write_text(&db, &nb.id, "chapter one");
+        let pic = format!("data:image/jpeg;v=2;base64,{}", "A".repeat(5000));
+        db.set_page_thumbnail(&page, &pic).unwrap();
+        // Only its beginning (its kind) with the pages; whole when asked for.
+        let brief = db.pages_brief(&nb.id).unwrap();
+        let t = brief[0].thumbnail.clone().unwrap();
+        assert_eq!(t.len(), THUMBNAIL_BRIEF);
+        assert!(pic.starts_with(&t));
+        assert_eq!(db.page_thumbnail(&page).unwrap().as_deref(), Some(pic.as_str()));
+        // Locked (and unlocked this session): the same, decrypted.
+        db.lock_notebook(&nb.id, "hunter22").unwrap();
+        assert_eq!(db.pages_brief(&nb.id).unwrap()[0].thumbnail.as_deref(), Some(t.as_str()));
+        assert_eq!(db.page_thumbnail(&page).unwrap().as_deref(), Some(pic.as_str()));
+        db.lock_all();
+        assert!(db.page_thumbnail(&page).unwrap().is_none());
     }
 
     #[test]
