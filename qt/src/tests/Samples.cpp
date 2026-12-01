@@ -172,6 +172,11 @@ std::vector<std::pair<QString, QJsonObject>> sampleElements() {
   out.push_back({"el-image-cropped", QJsonObject{{"kind", "image"}, {"id", "img4"}, {"x", 60}, {"y", 60}, {"w", 120}, {"h", 90}, {"src", png}, {"crop", QJsonArray{0.25, 0.1, 0.5, 0.6}}}});
   out.push_back({"el-image-circle", QJsonObject{{"kind", "image"}, {"id", "img5"}, {"x", 60}, {"y", 60}, {"w", 100}, {"h", 100}, {"src", png}, {"crop", QJsonArray{0.2, 0.0, 0.6, 0.8}}, {"mask", "circle"}}});
   out.push_back({"el-image-rounded", QJsonObject{{"kind", "image"}, {"id", "img6"}, {"x", 60}, {"y", 60}, {"w", 160}, {"h", 120}, {"src", png}, {"mask", "rounded"}, {"rotation", 0.3}}});
+  // Frames: each style, a coloured one, thick lines round a circle, and a turned one.
+  for (const QString& f : {"line", "double", "polaroid", "tape", "corners", "mat", "ornate", "stamp"})
+    out.push_back({"el-image-frame-" + f, QJsonObject{{"kind", "image"}, {"id", "f-" + f}, {"x", 50}, {"y", 50}, {"w", 180}, {"h", 140}, {"src", png}, {"frame", f}}});
+  out.push_back({"el-image-frame-line-circle", QJsonObject{{"kind", "image"}, {"id", "f-c"}, {"x", 60}, {"y", 60}, {"w", 120}, {"h", 120}, {"src", png}, {"mask", "circle"}, {"frame", "line"}, {"frameWidth", 6}, {"frameColor", "#2563eb"}}});
+  out.push_back({"el-image-frame-ornate-silver", QJsonObject{{"kind", "image"}, {"id", "f-o"}, {"x", 50}, {"y", 50}, {"w", 180}, {"h", 140}, {"src", png}, {"frame", "ornate"}, {"frameColor", "#9a9a9a"}, {"rotation", 0.2}}});
   out.push_back({"el-image-missing", QJsonObject{{"kind", "image"}, {"id", "img3"}, {"x", 60}, {"y", 60}, {"w", 160}, {"h", 120}, {"src", "data:image/png;base64,AAAA"}}});
   return out;
 }

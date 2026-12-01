@@ -75,6 +75,8 @@ struct NativeDriver : Driver {
     else if (m == "applyFormat") core.applyFormat(a.value(0).toMap());
     else if (m == "finishTextEdit") core.finishTextEdit();
     else if (m == "insertImage") core.insertImage(s(0), d(1), d(2), d(3), d(4));
+    else if (m == "frameSelectedImage") return core.frameSelectedImage(s(0), s(1), d(2));
+    else if (m == "cropSelectedImage") return core.cropSelectedImage(d(0), d(1), d(2), d(3), a.value(4).toList(), s(5));
     else if (m == "inkToText") return core.inkToText(s(0), s(1), a.value(2).toBool());
     else if (m == "selectedInkStrokes") return QJsonValue::fromVariant(core.selectedInkStrokes());
     else if (m == "continueList") {
@@ -424,6 +426,16 @@ std::vector<Session> sessions() {
                    r.call("insertImage", {"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", 1200, 800, 300, 400});
                    r.call("takeDirty");
                    r.call("forgetAll");
+                 }});
+  // A frame goes around the picture (it keeps its size and place, turned too), and comes off again.
+  out.push_back({"picture frames", [](Runner& r) {
+                   r.call("insertImage", {"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", 1200, 800, 300, 400});
+                   r.call("frameSelectedImage", {"polaroid", "", 3});
+                   r.call("frameSelectedImage", {"line", "#2563eb", 6});
+                   r.call("frameSelectedImage", {"ornate", "", 3});
+                   r.call("cropSelectedImage", {250, 300, 200, 150, QVariantList{0.1, 0.1, 0.6, 0.6}, "rounded"});
+                   r.call("frameSelectedImage", {"", "", 0});
+                   r.call("undo");
                  }});
   out.push_back({"handwriting to text", [](Runner& r) {
                    r.stroke(0, "pen", wobbly(100, 600, 200, 40, 1));

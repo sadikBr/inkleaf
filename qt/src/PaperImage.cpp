@@ -150,6 +150,36 @@ QImage InkSampleImage::requestImage(const QString& id, QSize* size, const QSize&
     if (size) *size = img.size();
     return img;
   }
+  // A picture in a frame, for the frame picker:
+  // image://ink/frame/<style>/<hex>/<line width>/<picture key>/<mask>/<crop>/<aspect>.
+  if (p.value(0) == "frame") {
+    const QSize want = requested.isValid() && !requested.isEmpty() ? requested : QSize(128, 128);
+    Canvas canvas(want.width(), want.height());
+    const QString style = p.value(1) == "none" ? QString() : p.value(1);
+    // The picture at its shape, the frame around it, the whole fitted in the tile.
+    const double aspect = std::clamp(p.value(7).toDouble() > 0 ? p.value(7).toDouble() : 1.0, 0.3, 3.0);
+    double iw = 100, ih = 100 / aspect;
+    if (ih > 100) { ih = 100; iw = 100 * aspect; }
+    double w = iw, h = ih;
+    draw::FrameInsets in;
+    for (int i = 0; i < 8; ++i) { in = draw::frameInsets(style, w, h); w = iw + in.left + in.right; h = ih + in.top + in.bottom; }
+    const double k = std::min(want.width() * 0.88 / w, want.height() * 0.88 / h);
+    canvas.setTransform(k, 0, 0, k, (want.width() - w * k) / 2, (want.height() - h * k) / 2);
+    QJsonObject el{{"kind", "image"}, {"id", "preview"}, {"x", 0}, {"y", 0}, {"w", w}, {"h", h}, {"src", pictureSources().value(p.value(4))}};
+    if (!style.isEmpty()) {
+      el["frame"] = style;
+      if (!p.value(2).isEmpty()) el["frameColor"] = "#" + p.value(2);
+      // The lines as thick as they'd look on the picture at its size on the page.
+      el["frameWidth"] = std::max(0.8, p.value(3).toDouble());
+    }
+    if (p.value(5) == "rounded" || p.value(5) == "circle") el["mask"] = p.value(5);
+    const QStringList crop = p.value(6).split(',');
+    if (crop.size() == 4) el["crop"] = QJsonArray{crop[0].toDouble(), crop[1].toDouble(), crop[2].toDouble(), crop[3].toDouble()};
+    draw::drawElement(canvas, el);
+    QImage img = canvas.image();
+    if (size) *size = img.size();
+    return img;
+  }
   // A shape as the shape tool draws it, for the shape picker: image://ink/shape/<kind>/<hex>.
   if (p.value(0) == "shape") {
     const QSize want = requested.isValid() && !requested.isEmpty() ? requested : QSize(48, 48);

@@ -7,6 +7,7 @@ section here before it can be published (`scripts/check-version.py`).
 
 ## 0.22.2
 
+- Frames for pictures: select a picture and tap **Frame** for a border (one line or two, any colour, thin to bold, following a round or rounded cut) or a decorative frame: Polaroid, taped, photo corners, gallery mat, gilded or postage stamp. Each choice is previewed with your own picture, and the picture keeps its size: the frame goes around it.
 - Narrow windows (half a screen, say): the top bar no longer piles up. Find, Assistant, Paper, Insert, Export and Side by side move into the ⋯ menu, the tools show only the colours that fit, then get a row of their own under the bar (scrolling sideways if needed), and the notebook's title shortens instead of being covered. A tool's options stack when the row doesn't fit.
 - Windows: Inkleaf now starts on PCs that don't have Microsoft's Visual C++ runtime installed (it failed with "VCRUNTIME140_1.dll was not found"); the runtime now comes with the app.
 

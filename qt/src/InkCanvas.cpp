@@ -1830,6 +1830,31 @@ QString InkCanvas::selectedPictureUrl() {
   return "image://ink/picture/" + key;
 }
 
+bool InkCanvas::framePicture(const QString& style, const QString& color, qreal width) {
+  if (!m_ed || !m_ed->frameSelectedImage(style, color, width)) return false;
+  afterCore();
+  return true;
+}
+
+QVariantMap InkCanvas::framePreviews(const QString& color, qreal width) {
+  QVariantMap out;
+  const QVariantMap im = selection().value("image").toMap();
+  const QString src = m_ed ? m_ed->selectedImageSrc() : QString();
+  if (im.isEmpty() || src.isEmpty()) return out;
+  const QString key = QString::number(qHash(src), 16);
+  pictureSources().insert(key, src);
+  // The picture as it shows now (its crop and cut), without its frame.
+  const draw::FrameInsets in = draw::frameInsets(im.value("frame").toString(), im.value("w").toDouble(), im.value("h").toDouble());
+  const double pw = im.value("w").toDouble() - in.left - in.right, ph = im.value("h").toDouble() - in.top - in.bottom;
+  QStringList crop;
+  for (const QVariant& v : im.value("crop").toList()) crop << QString::number(v.toDouble(), 'g', 4);
+  // Lines as thick, next to the picture, as they are on the page (the tile's picture is 100 across).
+  const double tileWidth = width * 100 / std::max(1.0, std::max(pw, ph));
+  const QString rest = QString("%1/%2/%3/%4/%5/%6").arg(QString(color).remove('#'), QString::number(tileWidth, 'g', 3), key, im.value("mask").toString(), crop.join(','), QString::number(pw / std::max(1.0, ph), 'g', 4));
+  for (const QString& st : QStringList{""} + draw::frameStyles()) out[st.isEmpty() ? "none" : st] = "image://ink/frame/" + (st.isEmpty() ? "none" : st) + "/" + rest;
+  return out;
+}
+
 bool InkCanvas::cropPicture(const QVariantMap& box, const QVariantList& crop, const QString& mask) {
   if (!m_ed || !m_ed->cropSelectedImage(box.value("x").toDouble(), box.value("y").toDouble(), box.value("w").toDouble(), box.value("h").toDouble(), crop, mask)) return false;
   afterCore();

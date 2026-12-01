@@ -209,6 +209,7 @@ qt_add_qml_module(inkleaf
     qml/editor/ColorPopover.qml
     qml/editor/PenCase.qml
     qml/editor/ShapePicker.qml
+    qml/editor/FramePicker.qml
     qml/editor/PagesGrid.qml
     qml/editor/SelectionExport.qml
     qml/editor/Shapes.js

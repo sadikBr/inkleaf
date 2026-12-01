@@ -196,8 +196,205 @@ void drawSticky(Canvas& c, const QJsonObject& el) {
   c.restore();
 }
 
+}  // namespace
+
+// --- picture frames ------------------------------------------------------------
+
+QStringList frameStyles() { return {"line", "double", "polaroid", "tape", "corners", "mat", "ornate", "stamp"}; }
+
+QString frameDefaultColor(const QString& style) {
+  if (style == "line" || style == "double" || style == "corners") return "#1c1917";
+  if (style == "tape") return "#f2b880";
+  if (style == "mat") return "#3b2f27";
+  if (style == "ornate") return "#b8924a";
+  return {};
+}
+
+FrameInsets frameInsets(const QString& style, double w, double h) {
+  const double m = std::max(1.0, std::min(w, h));
+  if (style == "polaroid") {
+    const double s = std::max(5.0, m * 0.055);
+    return {s, s, s, std::max(16.0, m * 0.2)};
+  }
+  if (style == "tape") { const double b = std::max(4.0, m * 0.045); return {b, b, b, b}; }
+  if (style == "mat") { const double b = std::max(10.0, m * 0.12); return {b, b, b, b}; }
+  if (style == "ornate") { const double b = std::max(8.0, m * 0.09); return {b, b, b, b}; }
+  if (style == "stamp") { const double b = std::max(2.5, m * 0.02) * 3.6; return {b, b, b, b}; }
+  return {};
+}
+
+namespace {
+
+QString cssOf(const QColor& c, double alpha = 1) {
+  return QString("rgba(%1,%2,%3,%4)").arg(c.red()).arg(c.green()).arg(c.blue()).arg(alpha * c.alphaF());
+}
+
+/// The picture's outline as the current path: its box, or cut round or rounded.
+void maskPath(Canvas& c, const QString& mask, double x, double y, double w, double h) {
+  c.beginPath();
+  if (mask == "circle") c.ellipse(x + w / 2, y + h / 2, std::max(0.0, w / 2), std::max(0.0, h / 2), 0, 0, 2 * M_PI);
+  else if (mask == "rounded") c.roundRect(x, y, w, h, QJSValue(std::max(0.0, std::min(w, h) * 0.14)));
+  else c.rect(x, y, w, h);
+}
+
+/// One strip of tape, `len` by `thick`, centred on (cx, cy) and turned by `angle`, its ends torn.
+void tapeStrip(Canvas& c, double cx, double cy, double len, double thick, double angle, const QString& color) {
+  c.save();
+  c.translate(cx, cy);
+  c.rotate(angle);
+  const double hl = len / 2, ht = thick / 2, tooth = thick / 5;
+  c.beginPath();
+  c.moveTo(-hl, -ht);
+  c.lineTo(hl, -ht);
+  for (int i = 1; i <= 5; ++i) c.lineTo(hl + (i % 2 ? tooth * 0.6 : 0), -ht + i * thick / 5);
+  c.lineTo(-hl, ht);
+  for (int i = 1; i <= 5; ++i) c.lineTo(-hl - (i % 2 ? tooth * 0.6 : 0), ht - i * thick / 5);
+  c.closePath();
+  c.setFill(color);
+  c.setGlobalAlpha(0.82);
+  c.fill();
+  c.restore();
+}
+
+/// The frame's parts that go under the picture (its paper, mat or band).
+void frameUnder(Canvas& c, const QString& style, const QColor& col, double x, double y, double w, double h, const FrameInsets& in) {
+  const double m = std::max(1.0, std::min(w, h));
+  if (style == "polaroid" || style == "tape") {
+    c.setFill(style == "polaroid" ? "#fbfaf6" : "#ffffff");
+    c.fillRect(x, y, w, h);
+    c.setStroke("rgba(0,0,0,0.14)");
+    c.setLineWidth(std::max(0.6, m * 0.004));
+    c.strokeRect(x, y, w, h);
+  } else if (style == "mat") {
+    const double band = in.left * 0.32;
+    c.setFill(col.name());
+    c.fillRect(x, y, w, h);
+    c.setFill("#f6f1e6");
+    c.fillRect(x + band, y + band, w - 2 * band, h - 2 * band);
+    // The band's edges catch the light (top, left) or not.
+    c.setStroke(cssOf(col.lighter(150), 0.9));
+    c.setLineWidth(std::max(0.6, band * 0.12));
+    c.beginPath(); c.moveTo(x + band * 0.5, y + h - band * 0.5); c.lineTo(x + band * 0.5, y + band * 0.5); c.lineTo(x + w - band * 0.5, y + band * 0.5); c.stroke();
+    c.setStroke("rgba(0,0,0,0.18)");
+    c.setLineWidth(std::max(0.6, m * 0.004));
+    c.strokeRect(x + band, y + band, w - 2 * band, h - 2 * band);
+  } else if (style == "ornate") {
+    const double b = in.left;
+    c.setFill(col.name());
+    c.fillRect(x, y, w, h);
+    const QColor dark = col.darker(155), light = col.lighter(140);
+    // Mouldings: a light ridge, a dark groove, and a fine line by the picture.
+    c.setLineWidth(b * 0.07);
+    c.setStroke(cssOf(dark));
+    c.strokeRect(x + b * 0.035, y + b * 0.035, w - b * 0.07, h - b * 0.07);
+    c.setStroke(cssOf(light));
+    c.setLineWidth(b * 0.09);
+    c.strokeRect(x + b * 0.25, y + b * 0.25, w - b * 0.5, h - b * 0.5);
+    c.setStroke(cssOf(dark));
+    c.setLineWidth(b * 0.06);
+    c.strokeRect(x + b * 0.55, y + b * 0.55, w - b * 1.1, h - b * 1.1);
+    c.setStroke(cssOf(light));
+    c.setLineWidth(b * 0.05);
+    c.strokeRect(x + b * 0.66, y + b * 0.66, w - b * 1.32, h - b * 1.32);
+    // A small diamond and a dot in each corner, and halfway along each side.
+    const auto ornament = [&](double cx, double cy, double r) {
+      c.beginPath();
+      c.moveTo(cx, cy - r); c.lineTo(cx + r, cy); c.lineTo(cx, cy + r); c.lineTo(cx - r, cy); c.closePath();
+      c.setFill(cssOf(dark));
+      c.fill();
+      c.beginPath();
+      c.arc(cx, cy, r * 0.38, 0, 2 * M_PI);
+      c.setFill(cssOf(light));
+      c.fill();
+    };
+    const double o = b * 0.4, r = b * 0.3;
+    for (const auto& [cx, cy] : std::vector<std::pair<double, double>>{{x + o, y + o}, {x + w - o, y + o}, {x + o, y + h - o}, {x + w - o, y + h - o}}) ornament(cx, cy, r);
+    for (const auto& [cx, cy] : std::vector<std::pair<double, double>>{{x + w / 2, y + o}, {x + w / 2, y + h - o}, {x + o, y + h / 2}, {x + w - o, y + h / 2}}) ornament(cx, cy, r * 0.7);
+  } else if (style == "stamp") {
+    // A postage stamp: white paper with its edges perforated.
+    const double r = in.left / 3.6;
+    const int nx = std::max(3, int(std::round(w / (r * 3.2)))), ny = std::max(3, int(std::round(h / (r * 3.2))));
+    const double sx = w / nx, sy = h / ny;
+    c.beginPath();
+    c.moveTo(x, y);
+    for (int i = 0; i < nx; ++i) { const double cx = x + (i + 0.5) * sx; c.lineTo(cx - r, y); c.arc(cx, y, r, M_PI, 0, true); }
+    c.lineTo(x + w, y);
+    for (int i = 0; i < ny; ++i) { const double cy = y + (i + 0.5) * sy; c.lineTo(x + w, cy - r); c.arc(x + w, cy, r, 1.5 * M_PI, 0.5 * M_PI, true); }
+    c.lineTo(x + w, y + h);
+    for (int i = nx - 1; i >= 0; --i) { const double cx = x + (i + 0.5) * sx; c.lineTo(cx + r, y + h); c.arc(cx, y + h, r, 2 * M_PI, M_PI, true); }
+    c.lineTo(x, y + h);
+    for (int i = ny - 1; i >= 0; --i) { const double cy = y + (i + 0.5) * sy; c.lineTo(x, cy + r); c.arc(x, cy, r, 0.5 * M_PI, -0.5 * M_PI, true); }
+    c.closePath();
+    c.setFill("#f7f0df");
+    c.fill();
+    c.setStroke("rgba(0,0,0,0.24)");
+    c.setLineWidth(std::max(0.5, r * 0.18));
+    c.stroke();
+  }
+}
+
+/// The frame's parts that go over the picture (lines, tape, corners, edges).
+void frameOver(Canvas& c, const QString& style, const QColor& col, double lineW, const QString& mask, double x, double y, double w, double h, double ix, double iy, double iw, double ih) {
+  const double m = std::max(1.0, std::min(w, h));
+  if (style == "line" || style == "double") {
+    const double lw = std::clamp(lineW, 0.5, m / 6);
+    c.setStroke(cssOf(col));
+    c.setLineWidth(lw);
+    maskPath(c, mask, ix + lw / 2, iy + lw / 2, iw - lw, ih - lw);
+    c.stroke();
+    if (style == "double") {
+      const double gap = lw * 2.2, lw2 = std::max(0.5, lw * 0.5);
+      c.setLineWidth(lw2);
+      maskPath(c, mask, ix + gap + lw2 / 2, iy + gap + lw2 / 2, iw - 2 * gap - lw2, ih - 2 * gap - lw2);
+      c.stroke();
+    }
+  } else if (style == "corners") {
+    const double s = m * 0.17;
+    const QColor light = col.lighter(170);
+    const auto corner = [&](double ax, double ay, double dx, double dy) {
+      c.beginPath();
+      c.moveTo(ax, ay); c.lineTo(ax + dx * s, ay); c.lineTo(ax, ay + dy * s); c.closePath();
+      c.setFill(cssOf(col));
+      c.fill();
+      c.beginPath();
+      c.moveTo(ax + dx * s * 0.92, ay + dy * s * 0.04); c.lineTo(ax + dx * s * 0.04, ay + dy * s * 0.92);
+      c.setStroke(cssOf(light, 0.55));
+      c.setLineWidth(std::max(0.5, s * 0.04));
+      c.stroke();
+    };
+    corner(ix, iy, 1, 1);
+    corner(ix + iw, iy, -1, 1);
+    corner(ix, iy + ih, 1, -1);
+    corner(ix + iw, iy + ih, -1, -1);
+  } else if (style == "tape") {
+    // Across the corners, inside the box (what's outside it isn't drawn).
+    const double len = m * 0.3, thick = m * 0.09, o = m * 0.15;
+    tapeStrip(c, x + o, y + o, len, thick, -M_PI / 4.4, cssOf(col));
+    tapeStrip(c, x + w - o, y + o, len, thick, M_PI / 4.4, cssOf(col));
+  } else if (style == "polaroid" || style == "stamp" || style == "mat") {
+    c.setStroke(style == "mat" ? "rgba(0,0,0,0.22)" : "rgba(0,0,0,0.1)");
+    c.setLineWidth(std::max(0.5, m * 0.003));
+    c.strokeRect(ix, iy, iw, ih);
+  } else if (style == "ornate") {
+    c.setStroke(cssOf(col.darker(170)));
+    c.setLineWidth(std::max(0.6, m * 0.006));
+    c.strokeRect(ix, iy, iw, ih);
+  }
+}
+
 void drawImage(Canvas& c, const QJsonObject& el) {
-  const double x = el["x"].toDouble(), y = el["y"].toDouble(), w = el["w"].toDouble(), h = el["h"].toDouble();
+  const double bx = el["x"].toDouble(), by = el["y"].toDouble(), bw = el["w"].toDouble(), bh = el["h"].toDouble();
+  // A frame: the picture sits inside it.
+  const QString style = el["frame"].toString();
+  const bool framed = frameStyles().contains(style);
+  const FrameInsets in = framed ? frameInsets(style, bw, bh) : FrameInsets{};
+  const QColor frameCol = Canvas::parseColor(el["frameColor"].toString().isEmpty() ? frameDefaultColor(style) : el["frameColor"].toString());
+  if (framed) {
+    c.save();
+    frameUnder(c, style, frameCol, bx, by, bw, bh, in);
+    c.restore();
+  }
+  const double x = bx + in.left, y = by + in.top, w = std::max(1.0, bw - in.left - in.right), h = std::max(1.0, bh - in.top - in.bottom);
   QImage img;
   if (const QImage* im = imageFor(el["src"].toString())) img = *im;
   if (!img.isNull() && img.width() > 0) {
@@ -231,6 +428,11 @@ void drawImage(Canvas& c, const QJsonObject& el) {
     c.setStroke("#9ca3af");
     c.setDash({6, 4});
     c.strokeRect(x, y, w, h);
+    c.restore();
+  }
+  if (framed) {
+    c.save();
+    frameOver(c, style, frameCol, el["frameWidth"].toDouble(3), el["mask"].toString(), bx, by, bw, bh, x, y, w, h);
     c.restore();
   }
 }

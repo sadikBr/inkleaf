@@ -27,6 +27,39 @@
 namespace ed {
 
 namespace {
+
+/// A box: page units, unturned (it turns about its middle).
+struct PicBox { double x, y, w, h; };
+
+/// The picture's own box inside its frame (the frame's insets, turned with it).
+PicBox pictureIn(const El& e) {
+  const draw::FrameInsets a = draw::frameInsets(e.extra.value("frame").toString(), e.w, e.h);
+  const double iw = e.w - a.left - a.right, ih = e.h - a.top - a.bottom;
+  const double t = e.rot(), cs = std::cos(t), sn = std::sin(t);
+  const double dx = (a.left - a.right) / 2, dy = (a.top - a.bottom) / 2;
+  const double cx = e.x + e.w / 2 + dx * cs - dy * sn, cy = e.y + e.h / 2 + dx * sn + dy * cs;
+  return {cx - iw / 2, cy - ih / 2, iw, ih};
+}
+
+/// The box a frame needs around picture box `pic` (turned by `t`), the picture staying put.
+PicBox frameAround(const QString& style, const PicBox& pic, double t) {
+  double w = pic.w, h = pic.h;
+  draw::FrameInsets b;
+  for (int i = 0; i < 8; ++i) {
+    b = draw::frameInsets(style, w, h);
+    w = pic.w + b.left + b.right;
+    h = pic.h + b.top + b.bottom;
+  }
+  const double cs = std::cos(t), sn = std::sin(t);
+  const double dx = (b.left - b.right) / 2, dy = (b.top - b.bottom) / 2;
+  const double cx = pic.x + pic.w / 2 - (dx * cs - dy * sn), cy = pic.y + pic.h / 2 - (dx * sn + dy * cs);
+  return {cx - w / 2, cy - h / 2, w, h};
+}
+
+}  // namespace
+
+
+namespace {
 bool isTap(const std::vector<Pt>& pts, double within) {
   double x0 = pts[0][0], x1 = x0, y0 = pts[0][1], y1 = y0;
   for (const Pt& p : pts) x0 = std::min(x0, p[0]), x1 = std::max(x1, p[0]), y0 = std::min(y0, p[1]), y1 = std::max(y1, p[1]);
@@ -1538,8 +1571,12 @@ QVariantMap EditorCore::selectionInfo() {
     const QJsonArray c = im.extra.value("crop").toArray();
     if (c.size() == 4) crop = c.toVariantList();
     const QImage* pic = draw::imageFor(im.src);
-    out["image"] = QVariantMap{{"id", im.id}, {"x", im.x}, {"y", im.y}, {"w", im.w}, {"h", im.h}, {"rotation", im.rot()},
+    // (The picture's own box, inside its frame.)
+    const PicBox pb = pictureIn(im);
+    out["image"] = QVariantMap{{"id", im.id}, {"x", pb.x}, {"y", pb.y}, {"w", pb.w}, {"h", pb.h}, {"rotation", im.rot()},
                                {"crop", crop}, {"mask", im.extra.value("mask").toString("rect")},
+                               {"frame", im.extra.value("frame").toString()}, {"frameColor", im.extra.value("frameColor").toString(draw::frameDefaultColor(im.extra.value("frame").toString()))},
+                               {"frameWidth", im.extra.value("frameWidth").toDouble(3)},
                                {"naturalW", pic ? pic->width() : 0}, {"naturalH", pic ? pic->height() : 0}};
   }
   // A link (the same one on everything selected), or "mixed" when some differ.
@@ -2025,10 +2062,12 @@ bool EditorCore::cropSelectedImage(double x, double y, double w, double h, const
   for (ElPtr& el : elements())
     if (el->id == sel[0]->id) {
       El next = *el;
-      next.x = x;
-      next.y = y;
-      next.w = w;
-      next.h = h;
+      // The box given is the picture's: a frame goes around it.
+      const PicBox box = frameAround(next.extra.value("frame").toString(), {x, y, w, h}, next.rot());
+      next.x = box.x;
+      next.y = box.y;
+      next.w = box.w;
+      next.h = box.h;
       const double cx = std::clamp(crop[0].toDouble(), 0.0, 1.0), cy = std::clamp(crop[1].toDouble(), 0.0, 1.0);
       const double cw = std::clamp(crop[2].toDouble(), 0.01, 1.0 - cx), ch = std::clamp(crop[3].toDouble(), 0.01, 1.0 - cy);
       // The whole picture, uncut: nothing to keep.
@@ -2039,6 +2078,38 @@ bool EditorCore::cropSelectedImage(double x, double y, double w, double h, const
       next.cachedBounds.reset();
       next.cachedFrame.reset();
       el = makeEl(std::move(next));
+    }
+  ++selectionRev;
+  changed();
+  return true;
+}
+
+bool EditorCore::frameSelectedImage(const QString& style, const QString& color, double width) {
+  const Els sel = selected().list;
+  if (sel.size() != 1 || sel[0]->kind != Kind::Image) return false;
+  const QString next = draw::frameStyles().contains(style) ? style : QString();
+  snapshot();
+  for (ElPtr& el : elements())
+    if (el->id == sel[0]->id) {
+      El e = *el;
+      const PicBox box = frameAround(next, pictureIn(e), e.rot());
+      e.x = box.x;
+      e.y = box.y;
+      e.w = box.w;
+      e.h = box.h;
+      if (next.isEmpty()) {
+        e.extra.remove("frame");
+        e.extra.remove("frameColor");
+        e.extra.remove("frameWidth");
+      } else {
+        e.extra["frame"] = next;
+        if (!color.isEmpty()) e.extra["frameColor"] = color;
+        else e.extra.remove("frameColor");
+        if (width > 0) e.extra["frameWidth"] = width;
+      }
+      e.cachedBounds.reset();
+      e.cachedFrame.reset();
+      el = makeEl(std::move(e));
     }
   ++selectionRev;
   changed();

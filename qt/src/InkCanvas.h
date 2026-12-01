@@ -272,6 +272,10 @@ public:
   /// Crops the selected picture: its new box on the page, the part shown
   /// ([x, y, w, h], 0..1 of the picture) and its cut ("rect", "rounded", "circle").
   Q_INVOKABLE bool cropPicture(const QVariantMap& box, const QVariantList& crop, const QString& mask);
+  /// Frames the selected picture ("" for none), in `color` ("" for the frame's own), lines `width` thick.
+  Q_INVOKABLE bool framePicture(const QString& style, const QString& color, qreal width);
+  /// A preview of the selected picture in each frame: image://ink/frame/<style>/… urls by style.
+  Q_INVOKABLE QVariantMap framePreviews(const QString& color, qreal width);
   /// An empty table (rows × cols, the first a header) in the middle of the view, selected.
   Q_INVOKABLE void insertTable(int rows, int cols);
   /// The selected hand-drawn grid becomes a table; false when there's none.

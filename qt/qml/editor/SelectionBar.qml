@@ -38,6 +38,7 @@ Item {
 
     PopupMenu { id: menu }
     ShapePicker { id: shapePicker; onPicked: id => root.canvas.changeShape(id) }
+    FramePicker { id: framePicker; canvas: root.canvas }
     InkToText { id: inkToText; canvas: root.canvas }
     /// Ask the AI about the selection: "explain", "solve", "translate", "summarise", "ask".
     signal askAi(string what)
@@ -133,6 +134,18 @@ Item {
             ToolTip.delay: 500
             ToolTip.text: "Crop the picture, or cut it round"
             onClicked: root.cropRequested()
+        }
+        UiButton {
+            id: frameBtn
+            visible: !!root.s.image
+            kind: "ghost"
+            iconName: "frame"
+            text: "Frame"
+            implicitHeight: 30
+            ToolTip.visible: hovered && !framePicker.opened
+            ToolTip.delay: 500
+            ToolTip.text: "A border or a frame around the picture"
+            onClicked: framePicker.opened ? framePicker.close() : framePicker.show(frameBtn, root.canvas.pageRectToItem(root.s.page, Qt.rect(root.s.box.x, root.s.box.y, root.s.box.w, root.s.box.h)))
         }
         // Tables: a grid drawn by hand becomes one; a table's rows, columns and cells.
         UiButton {

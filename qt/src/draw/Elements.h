@@ -43,6 +43,16 @@ QRectF textInk(const QString& text, double x, double y, double w, double size, c
 double textHeight(const QString& text, double fontSize, double width, const TextStyle& style);
 /// A text box's, sticky note's or picture's box (unrotated).
 QRectF boxOf(const QJsonObject& el);
+
+/// A picture's frame ("frame": line, double, polaroid, tape, corners, mat,
+/// ornate, stamp; "frameColor"; "frameWidth" for the lines): how far in from
+/// its box the picture itself sits, for a box `w` by `h`.
+struct FrameInsets { double left = 0, top = 0, right = 0, bottom = 0; };
+FrameInsets frameInsets(const QString& style, double w, double h);
+/// The frames, in the order the picker shows them.
+QStringList frameStyles();
+/// A frame's colour when none is chosen ("" for frames without one).
+QString frameDefaultColor(const QString& style);
 /// Width of the longest line of `text` in the given font and size.
 double measureText(const QString& text, const QString& font, double size);
 /// Width a text box needs to show every paragraph on one line.

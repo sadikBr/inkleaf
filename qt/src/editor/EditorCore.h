@@ -213,6 +213,9 @@ public:
   /// The selected picture's src (one picture selected; else empty).
   QString selectedImageSrc();
   bool cropSelectedImage(double x, double y, double w, double h, const QVariantList& crop, const QString& mask);
+  /// Frames the selected picture (style "" takes the frame off); the picture
+  /// keeps its size and place, the box grows or shrinks around it.
+  bool frameSelectedImage(const QString& style, const QString& color, double width);
 
   // ------------------------------------------------------------ tables
   /// An empty table, `rows` × `cols`, `w` wide, with its top left at (x, y), selected.
