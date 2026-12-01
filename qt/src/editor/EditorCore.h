@@ -104,10 +104,31 @@ public:
   QVariantMap textFormatMap() const { return {{"bold", textFormat.bold}, {"italic", textFormat.italic}, {"align", textFormat.align}}; }
 
   // ------------------------------------------------------------ history and saving
-  void undo();
-  void redo();
-  bool canUndo() const { return !m_undo.empty(); }
-  bool canRedo() const { return !m_redo.empty(); }
+  // One history, in the order things happened: changes to the pages'
+  // elements, and changes made outside them (a page added, deleted, moved,
+  // its paper), which the caller carries out and names by a token.
+  /// Takes back the last change. Returns the token of an outside change (the
+  /// caller takes it back), or -1 for a change to the elements (done here).
+  int undo();
+  /// Does again the last change undone (the same: a token, or -1).
+  int redo();
+  /// A change made outside the elements, as one step (what can be redone is gone).
+  void recordOutside(int token);
+  /// Puts back an outside step that couldn't be carried out (`undone`: it was being undone).
+  void restoreOutside(int token, bool undone);
+  /// The last step's outside token (-1 for none), and every outside token still in the history.
+  int lastOutside() const { return m_undo.empty() ? -1 : m_undo.back().outside; }
+  QSet<int> outsideTokens() const;
+  /// Some step of the history (to undo or redo) is on page `pageId`.
+  bool hasStepsFor(const QString& pageId) const;
+  /// Forgets page `i`'s history and its elements (they changed in the store, from elsewhere).
+  void forgetPage(int i);
+  /// Where the last undo or redo changed the elements: its page and box (for showing it).
+  struct Changed { int page = -1; Rect box; };
+  Changed lastChange;
+  /// (While a text box is open, undo takes back what's typed in it.)
+  bool canUndo() const { return usable(m_undo) || m_editing != nullptr; }
+  bool canRedo() const { return usable(m_redo); }
   size_t undoDepth() const { return m_undo.size(); }
   size_t redoDepth() const { return m_redo.size(); }
   /// Goes up with each new change (not with undo or redo).
@@ -322,9 +343,24 @@ private:
     double sx = 1, sy = 1, angle = 0;
   };
   struct Step {
+    /// Its page: where it is now (-1 while it's not in the notebook: deleted,
+    /// perhaps to come back), and its id.
     int page;
     Els els;
+    /// An outside change (its token), or -1.
+    int outside = -1;
+    QString pageId;
   };
+  Step stepOf(int page, Els els) { return {page, std::move(els), -1, pages[size_t(page)].meta["id"].toString()}; }
+  /// Some step can be undone (or redone): not only ones on pages not in the notebook.
+  static bool usable(const std::vector<Step>& steps) {
+    return std::any_of(steps.begin(), steps.end(), [](const Step& st) { return st.outside >= 0 || st.page >= 0; });
+  }
+  /// Leaves out the steps at the end of `steps` whose page isn't in the notebook.
+  static void skipGone(std::vector<Step>& steps);
+  void pushStep(Step st);
+  /// Records what changed between two states of page `page` in lastChange.
+  void noteChange(int page, const Els& before, const Els& after);
   struct Recent {
     QString id;
     double t;

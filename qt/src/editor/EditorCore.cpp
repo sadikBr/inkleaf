@@ -177,7 +177,7 @@ std::vector<Pt> straightTape(const std::vector<Pt>& pts, double width) {
 namespace {
 
 constexpr int HOLD_MS = 550;
-constexpr size_t MAX_UNDO = 100;
+constexpr size_t MAX_UNDO = 300;
 
 QJsonValue native(const QString& cmd, const QJsonObject& args) {
   QString err;
@@ -360,10 +360,13 @@ void EditorCore::setPages(const QJsonArray& list) {
   for (auto* steps : {&m_undo, &m_redo}) {
     std::vector<Step> kept;
     for (Step& st : *steps) {
-      if (st.page < 0 || st.page >= int(oldIds.size())) continue;
-      const auto it = newIndex.constFind(oldIds[size_t(st.page)]);
-      if (it == newIndex.constEnd()) continue;
-      st.page = *it;
+      // (Outside changes aren't on a page: they stay, in their place. A step
+      // on a page that's gone stays too: the page may come back, undeleted.)
+      if (st.outside < 0) {
+        if (st.pageId.isEmpty() && st.page >= 0 && st.page < int(oldIds.size())) st.pageId = oldIds[size_t(st.page)];
+        const auto it = newIndex.constFind(st.pageId);
+        st.page = it == newIndex.constEnd() ? -1 : *it;
+      }
       kept.push_back(std::move(st));
     }
     *steps = std::move(kept);
@@ -393,11 +396,80 @@ void EditorCore::setPages(const QJsonArray& list) {
 
 // ------------------------------------------------------------ history and saving
 
-void EditorCore::snapshot() {
+void EditorCore::pushStep(Step st) {
   ++newChanges;
-  m_undo.push_back({active, elements()});
+  m_undo.push_back(std::move(st));
   if (m_undo.size() > MAX_UNDO) m_undo.erase(m_undo.begin());
+  // Something new was done: what was undone can't come back.
   m_redo.clear();
+}
+
+void EditorCore::snapshot() { pushStep(stepOf(active, elements())); }
+
+void EditorCore::skipGone(std::vector<Step>& steps) {
+  while (!steps.empty() && steps.back().outside < 0 && steps.back().page < 0) steps.pop_back();
+}
+
+bool EditorCore::hasStepsFor(const QString& pageId) const {
+  for (const auto* steps : {&m_undo, &m_redo})
+    for (const Step& st : *steps)
+      if (st.outside < 0 && st.pageId == pageId) return true;
+  return false;
+}
+
+void EditorCore::recordOutside(int token) {
+  finishTextEdit();
+  pushStep({-1, {}, token});
+}
+
+void EditorCore::restoreOutside(int token, bool undone) {
+  // It couldn't be carried out: back where it was.
+  auto& from = undone ? m_redo : m_undo;
+  auto& to = undone ? m_undo : m_redo;
+  if (!from.empty() && from.back().outside == token) {
+    to.push_back(std::move(from.back()));
+    from.pop_back();
+  }
+}
+
+QSet<int> EditorCore::outsideTokens() const {
+  QSet<int> out;
+  for (const auto* steps : {&m_undo, &m_redo})
+    for (const Step& st : *steps)
+      if (st.outside >= 0) out.insert(st.outside);
+  return out;
+}
+
+void EditorCore::forgetPage(int i) {
+  if (i < 0 || i >= int(pages.size())) return;
+  if (i == active) {
+    finishTextEdit();
+    m_selection.clear();
+    ++selectionRev;
+  }
+  for (auto* steps : {&m_undo, &m_redo})
+    steps->erase(std::remove_if(steps->begin(), steps->end(), [&](const Step& st) { return st.outside < 0 && (st.page == i || st.pageId == pages[size_t(i)].meta["id"].toString()); }), steps->end());
+  pages[size_t(i)].elements.reset();
+  pages[size_t(i)].dirty = false;
+  if (i == active) load(i);
+  ++rev;
+}
+
+void EditorCore::noteChange(int page, const Els& before, const Els& after) {
+  // What's in one and not the other (elements are never changed in place).
+  QSet<const El*> a, b;
+  for (const ElPtr& e : before) a.insert(e.get());
+  for (const ElPtr& e : after) b.insert(e.get());
+  double x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18;
+  const auto add = [&](const El& e) {
+    const Rect& r = boxOf(e);
+    x0 = std::min(x0, r.x), y0 = std::min(y0, r.y), x1 = std::max(x1, r.x + r.w), y1 = std::max(y1, r.y + r.h);
+  };
+  for (const ElPtr& e : before)
+    if (!b.contains(e.get())) add(*e);
+  for (const ElPtr& e : after)
+    if (!a.contains(e.get())) add(*e);
+  lastChange = {page, x1 >= x0 ? Rect{x0, y0, x1 - x0, y1 - y0} : Rect{0, 0, 0, 0}};
 }
 
 void EditorCore::changed() {
@@ -407,28 +479,46 @@ void EditorCore::changed() {
   ++selectionRev;
 }
 
-void EditorCore::undo() {
+int EditorCore::undo() {
   finishTextEdit();
-  if (m_undo.empty()) return;
+  lastChange = {};
+  skipGone(m_undo);
+  if (m_undo.empty()) return -1;
   Step prev = std::move(m_undo.back());
   m_undo.pop_back();
+  if (prev.outside >= 0) {
+    const int token = prev.outside;
+    m_redo.push_back(std::move(prev));
+    return token;
+  }
   activate(prev.page);
-  m_redo.push_back({active, elements()});
+  m_redo.push_back(stepOf(active, elements()));
+  noteChange(active, elements(), prev.els);
   elements() = std::move(prev.els);
   m_selection.clear();
   changed();
+  return -1;
 }
 
-void EditorCore::redo() {
+int EditorCore::redo() {
   finishTextEdit();
-  if (m_redo.empty()) return;
+  lastChange = {};
+  skipGone(m_redo);
+  if (m_redo.empty()) return -1;
   Step next = std::move(m_redo.back());
   m_redo.pop_back();
+  if (next.outside >= 0) {
+    const int token = next.outside;
+    m_undo.push_back(std::move(next));
+    return token;
+  }
   activate(next.page);
-  m_undo.push_back({active, elements()});
+  m_undo.push_back(stepOf(active, elements()));
+  noteChange(active, elements(), next.els);
   elements() = std::move(next.els);
   m_selection.clear();
   changed();
+  return -1;
 }
 
 void EditorCore::addElement(ElPtr el) {
@@ -2407,8 +2497,9 @@ bool EditorCore::inkToText(const QString& textIn, const QString& font, bool keep
 
 void EditorCore::startTextEdit(const ElPtr& el_, bool isNew) {
   finishTextEdit();
+  // The page as it was: a history step once something has changed (opening a
+  // box and leaving it as it was is no step, and keeps what can be redone).
   m_editingBefore = elements();
-  snapshot();
   ElPtr el = el_;
   if (isNew) {
     elements().push_back(el);
@@ -2500,8 +2591,9 @@ void EditorCore::finishTextEdit() {
     const ElPtr& b = before[k];
     same = a == b || (a->id == b->id && a->toJson() == b->toJson());
   }
+  Els was = std::move(m_editingBefore);
   m_editingBefore.clear();
-  if (same && !m_undo.empty()) m_undo.pop_back();
+  if (!same) pushStep(stepOf(active, std::move(was)));
   changed();
 }
 

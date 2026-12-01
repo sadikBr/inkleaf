@@ -41,7 +41,7 @@ Popup {
             const nb = InkleafCore.call("notebook", { id: notebookId })
             DaftarApi.applyCover(nb, d, c)
         } catch (e) {}
-        canvas.reloadPages(true)
+        canvas.reloadCover()
     }
 
     background: Item {

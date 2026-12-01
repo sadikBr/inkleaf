@@ -308,14 +308,6 @@ void InkCanvas::pushToolState() {
 void InkCanvas::afterCore() {
   if (!m_ed) return;
   ed::EditorCore& c = *m_ed;
-  // Something new was done: what was undone can't come back.
-  if (c.newChanges != m_seenChanges) {
-    m_seenChanges = c.newChanges;
-    if (!m_pageRedo.empty()) {
-      m_pageRedo.clear();
-      emit historyChanged();
-    }
-  }
   if (double(c.rev) != m_coreRev) {
     m_coreRev = double(c.rev);
     for (int i = 0; i < int(m_pages.size()); ++i)
@@ -488,8 +480,9 @@ void InkCanvas::setNotebookId(const QString& id) {
   if (id == m_notebookId) return;
   flush();
   m_notebookId = id;
-  m_pageUndo.clear();
-  m_pageRedo.clear();
+  // Another notebook: none of this one's history.
+  if (m_ed) m_ed->forgetAll();
+  m_ops.clear();
   emit notebookIdChanged();
   loadNotebook();
 }
@@ -562,7 +555,10 @@ void InkCanvas::reloadPages(bool elementsToo) {
   if (m_notebookId.isEmpty()) return;
   flush();
   if (elementsToo) {
+    // Changed from elsewhere (the assistant, the daftar): the history is of
+    // pages as they were, so it goes.
     if (m_ed) m_ed->forgetAll();
+    m_ops.clear();
     for (Page& p : m_pages) {
       for (auto& it : p.items) m_graveyard.push_back(it);
       p.items.clear();
@@ -578,6 +574,30 @@ void InkCanvas::reloadPages(bool elementsToo) {
   for (int i = 0; i < int(m_pages.size()); ++i) m_pages[i].synced = false;
   m_coreRev = -1;
   afterCore();
+}
+
+void InkCanvas::reloadCover() {
+  if (m_notebookId.isEmpty() || !m_ed) return;
+  flush();
+  // Only the cover changed (its title or design, in the store): its history
+  // goes, every other page's stays.
+  QString err;
+  const QJsonArray pages = InkleafCore::instance()->callJson("pages", {{"notebookId", m_notebookId}}, &err).toArray();
+  if (!err.isEmpty()) return emit message(err, true);
+  m_ed->setPages(pages);
+  applyPages(pages);
+  for (int i = 0; i < int(m_pages.size()); ++i) {
+    if (!m_pages[i].tmpl.startsWith("cover")) continue;
+    m_ed->forgetPage(i);
+    Page& p = m_pages[i];
+    for (auto& it : p.items) m_graveyard.push_back(it);
+    p.items.clear();
+    p.byId.clear();
+  }
+  for (int i = 0; i < int(m_pages.size()); ++i) m_pages[i].synced = false;
+  m_coreRev = -1;
+  afterCore();
+  emit historyChanged();
 }
 
 QVariant InkCanvas::daftarQuery(const QString& fn, const QVariantList& args) {
@@ -1265,50 +1285,85 @@ void InkCanvas::updateCursor() {
 
 // --- editing commands --------------------------------------------------------------------
 
-bool InkCanvas::canUndo() const { return (m_ed && m_ed->canUndo()) || !m_pageUndo.empty(); }
-bool InkCanvas::canRedo() const { return (m_ed && m_ed->canRedo()) || !m_pageRedo.empty(); }
+bool InkCanvas::canUndo() const { return m_ed && m_ed->canUndo(); }
+bool InkCanvas::canRedo() const { return m_ed && m_ed->canRedo(); }
+
+QString InkCanvas::lastPageChange() const {
+  const int t = m_ed ? m_ed->lastOutside() : -1;
+  return m_ops.contains(t) ? m_ops.value(t).label : QString();
+}
 
 void InkCanvas::undo() {
   if (!m_ed) return;
-  // A page change made after the last ink change goes first.
-  if (!m_pageUndo.empty() && m_pageUndo.back().depth >= m_ed->undoDepth()) {
-    PageOp op = m_pageUndo.back();
-    m_pageUndo.pop_back();
-    if (applyPageOp(op, true)) {
-      op.depth = m_ed->redoDepth();
-      m_pageRedo.push_back(op);
-      emit message("Undone: " + op.label, false);
+  m_ed->clearFade();
+  int token = m_ed->undo();
+  // (A page change that no longer makes sense is passed over.)
+  while (token >= 0 && !m_ops.contains(token) && m_ed->canUndo()) token = m_ed->undo();
+  if (token >= 0) {
+    if (m_ops.contains(token)) {
+      PageOp& op = m_ops[token];
+      if (applyPageOp(op, true)) emit message("Undone: " + op.label, false);
+      else m_ed->restoreOutside(token, true);
     }
     emit historyChanged();
     return;
   }
-  m_ed->clearFade(), m_ed->undo();
   syncEditing();
   afterCore();
+  const auto ch = m_ed->lastChange;
+  showChange(ch.page, ch.box.x, ch.box.y, ch.box.w, ch.box.h);
 }
 void InkCanvas::redo() {
   if (!m_ed) return;
-  if (!m_pageRedo.empty() && m_pageRedo.back().depth >= m_ed->redoDepth()) {
-    PageOp op = m_pageRedo.back();
-    m_pageRedo.pop_back();
-    if (applyPageOp(op, false)) {
-      op.depth = m_ed->undoDepth();
-      m_pageUndo.push_back(op);
-      emit message("Redone: " + op.label, false);
+  int token = m_ed->redo();
+  while (token >= 0 && !m_ops.contains(token) && m_ed->canRedo()) token = m_ed->redo();
+  if (token >= 0) {
+    if (m_ops.contains(token)) {
+      PageOp& op = m_ops[token];
+      if (applyPageOp(op, false)) emit message("Redone: " + op.label, false);
+      else m_ed->restoreOutside(token, false);
     }
     emit historyChanged();
     return;
   }
-  m_ed->redo();
   syncEditing();
   afterCore();
+  const auto ch = m_ed->lastChange;
+  showChange(ch.page, ch.box.x, ch.box.y, ch.box.w, ch.box.h);
+}
+
+void InkCanvas::showChange(int page, double x, double y, double w, double h) {
+  if (page < 0 || page >= int(m_pages.size())) return;
+  // Nothing to point at (an empty change): the page itself.
+  if (w <= 0 && h <= 0) x = 0, y = 0, w = m_pages[page].w, h = m_pages[page].h;
+  const QRectF r = pageRectToItem(page, QRectF(x, y, w, h));
+  const QRectF view(0, 0, width(), height());
+  // Already in sight (most of it, or what fits): stay put.
+  const QRectF seen = r.intersected(view);
+  if (!seen.isEmpty() && seen.height() >= std::min(r.height(), view.height() * 0.5) * 0.6 && seen.width() >= std::min(r.width(), view.width() * 0.5) * 0.6) return;
+  m_scrollGlide.stop();
+  m_scroll.setY(m_scroll.y() + r.center().y() - view.height() / 2);
+  if (m_maxPageW * m_zoom + 2 * kPad > width()) m_scroll.setX(m_scroll.x() + r.center().x() - view.width() / 2);
+  clampScroll();
+  emit viewChanged();
+  refresh();
 }
 
 void InkCanvas::recordPageOp(const QString& kind, const QJsonObject& data, const QString& label) {
   if (!m_ed) return;
-  m_pageUndo.push_back({kind, data, label, m_ed->undoDepth()});
-  if (m_pageUndo.size() > 60) m_pageUndo.erase(m_pageUndo.begin());
-  m_pageRedo.clear();
+  const int token = ++m_nextOp;
+  m_ops.insert(token, {kind, data, label});
+  m_ed->recordOutside(token);
+  // (Those that fell off the end of the history.)
+  if (m_ops.size() > 400) {
+    QSet<int> live = m_ed->outsideTokens();
+    for (auto it = m_ops.begin(); it != m_ops.end();) it = live.contains(it.key()) ? std::next(it) : m_ops.erase(it);
+  }
+  emit historyChanged();
+}
+
+void InkCanvas::dropPageOps(const std::function<bool(const PageOp&)>& drop) {
+  for (auto it = m_ops.begin(); it != m_ops.end();) it = drop(it.value()) ? m_ops.erase(it) : std::next(it);
   emit historyChanged();
 }
 
@@ -1323,8 +1378,26 @@ bool InkCanvas::applyPageOp(const PageOp& op, bool back) {
   const QJsonObject& d = op.data;
   int goTo = -1;
   if (op.kind == "add" || op.kind == "duplicate") {
-    if (back) call("purgePage", {{"pageId", d["pageId"]}});
-    else {
+    if (back) {
+      // Taking back a new page: one with anything on it goes to Recently
+      // deleted (never lost); a blank one simply goes.
+      const int at = pageIndexOf(d["pageId"].toString());
+      // (Not blank either: anything written on it in the history to redo.)
+      bool blank = at >= 0 && m_pages[size_t(at)].meta["backgroundAsset"].toString().isEmpty();
+      if (blank && m_ed) blank = m_ed->load(at).empty() && !m_ed->hasStepsFor(d["pageId"].toString());
+      if (blank) {
+        call("purgePage", {{"pageId", d["pageId"]}});
+        const_cast<PageOp&>(op).data.remove("trashed");
+      } else {
+        if (at >= 0) storeThumbnail(at);
+        call("deletePage", {{"pageId", d["pageId"]}});
+        const_cast<PageOp&>(op).data["trashed"] = true;
+      }
+    } else if (d["trashed"].toBool()) {
+      // Again: the same page, back from Recently deleted.
+      call("restorePage", {{"pageId", d["pageId"]}});
+      if (err.isEmpty()) const_cast<PageOp&>(op).data.remove("trashed");
+    } else {
       // Again: a new page (a new id) in the same place, as it was made.
       const QJsonObject p = op.kind == "add" ? call("addPage", {{"notebookId", m_notebookId}, {"index", d["index"]}, {"template", d["template"]}}).toObject()
                                              : call("duplicatePage", {{"pageId", d["source"]}}).toObject();
@@ -1463,7 +1536,7 @@ void InkCanvas::restorePage(const QString& pageId) {
   InkleafCore::instance()->callJson("restorePage", {{"pageId", pageId}}, &err);
   if (!err.isEmpty()) return emit message(err, true);
   // (Taking back its delete no longer makes sense: it's back.)
-  m_pageUndo.erase(std::remove_if(m_pageUndo.begin(), m_pageUndo.end(), [&](const PageOp& o) { return o.kind == "delete" && o.data["pageId"].toString() == pageId; }), m_pageUndo.end());
+  dropPageOps([&](const PageOp& o) { return (o.kind == "delete" || o.data["trashed"].toBool()) && o.data["pageId"].toString() == pageId; });
   reloadPages();
   refreshContentsPage();
   const int at = pageIndexOf(pageId);
@@ -1475,8 +1548,7 @@ void InkCanvas::forgetTrashedPage(const QString& pageId) {
   QString err;
   InkleafCore::instance()->callJson("emptyPageTrash", {{"notebookId", m_notebookId}, {"pageId", pageId}}, &err);
   if (!err.isEmpty()) return emit message(err, true);
-  m_pageUndo.erase(std::remove_if(m_pageUndo.begin(), m_pageUndo.end(), [&](const PageOp& o) { return o.data["pageId"].toString() == pageId; }), m_pageUndo.end());
-  m_pageRedo.erase(std::remove_if(m_pageRedo.begin(), m_pageRedo.end(), [&](const PageOp& o) { return o.data["pageId"].toString() == pageId; }), m_pageRedo.end());
+  dropPageOps([&](const PageOp& o) { return o.data["pageId"].toString() == pageId; });
   emit pagesChanged();
   emit historyChanged();
 }
@@ -1485,8 +1557,8 @@ void InkCanvas::emptyPageTrash() {
   QString err;
   InkleafCore::instance()->callJson("emptyPageTrash", {{"notebookId", m_notebookId}}, &err);
   if (!err.isEmpty()) return emit message(err, true);
-  m_pageUndo.erase(std::remove_if(m_pageUndo.begin(), m_pageUndo.end(), [](const PageOp& o) { return o.kind == "delete"; }), m_pageUndo.end());
-  m_pageRedo.erase(std::remove_if(m_pageRedo.begin(), m_pageRedo.end(), [](const PageOp& o) { return o.kind == "delete"; }), m_pageRedo.end());
+  // (What's gone for good can't come back: deleted pages, and new ones taken back into the bin.)
+  dropPageOps([](const PageOp& o) { return o.kind == "delete" || o.data["trashed"].toBool(); });
   emit pagesChanged();
   emit historyChanged();
 }
