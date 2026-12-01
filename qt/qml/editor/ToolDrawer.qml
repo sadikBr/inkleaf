@@ -183,12 +183,22 @@ Item {
     }
     MouseArea { anchors.fill: parent; acceptedButtons: Qt.AllButtons }
 
-    // In a row; on a phone, one above the other (the pen, its colours, its sizes).
+    /// The drawer's length with its parts in one row.
+    readonly property real rowLength: {
+        let w = 0, n = 0
+        for (let i = 0; i < content.children.length; i++) {
+            const c = content.children[i]
+            if (c.visible) { w += c.implicitWidth; n++ }
+        }
+        return w + Math.max(0, n - 1) * content.columnSpacing + 20 + 34
+    }
+    // In a row; on a phone, or in a window too narrow for the row, one above
+    // the other (the pen, its colours, its sizes).
     GridLayout {
         id: content
         x: 10
         anchors.verticalCenter: parent.verticalCenter
-        columns: Theme.phone ? 1 : -1
+        columns: Theme.phone || root.rowLength > root.maxWidth ? 1 : -1
         columnSpacing: 14
         rowSpacing: 8
 

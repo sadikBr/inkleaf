@@ -65,6 +65,32 @@ Rectangle {
     /// The tools sit in a rail down the left side (Settings → Appearance), not in the top bar.
     readonly property bool rail: AppSettings.store.toolbar === "rail" && !Theme.phone
 
+    // The top bar in a narrow window (half a screen, say): things give way in turn.
+    // 1. Find, Assistant, Paper, Insert, Export and Side by side fold into More;
+    // 2. the tools show fewer of your colours (the rest are in the options);
+    // 3. the tools get a row of their own under the bar;
+    // 4. which scrolls sideways when even that is too narrow.
+    // (With the tools in the side rail, as chosen in Settings, only 1 applies.)
+    readonly property bool barTools: !rail && !Theme.phone
+    readonly property real barRoom: header.width - 20
+    /// The bar's two sides: with only what always stays, and with everything.
+    readonly property real leftSlim: 74 + (titleBtn.visible ? (daftar ? 82 : Math.min(titleBtn.implicitWidth, 120)) + 2 : 0) + (daftarPill.visible ? daftarPill.implicitWidth + 8 : 0)
+    readonly property real leftWide: leftSlim + 38 + (titleBtn.visible && !daftar ? Math.min(titleBtn.implicitWidth, 260) - Math.min(titleBtn.implicitWidth, 120) : 0) + (pageChip.wanted ? pageChip.implicitWidth + 2 : 0)
+    readonly property real rightSlim: historyPill.implicitWidth + 8 + morePill.implicitWidth
+    readonly property real rightWide: rightSlim + 32 + findPill.implicitWidth + paperPill.implicitWidth + insertPill.implicitWidth + exportBtn.implicitWidth
+    readonly property bool toolsBelow: barTools && barRoom - leftSlim - rightSlim - 32 < trays.bareLength
+    readonly property bool barFolded: !Theme.phone && barRoom < leftWide + rightWide + (barTools && !toolsBelow ? trays.fullLength + 32 : 16)
+    /// Where a menu for a folded button opens (More, while they're folded).
+    function anchorFor(item) { return barFolded ? moreBtn : item }
+    // The tools' options point at the tool's button, in the strip that shows.
+    onToolsBelowChanged: Qt.callLater(root.pointAtTool)
+    function pointAtTool() {
+        if (!root.barTools) return
+        const b = (root.toolsBelow ? belowTools : trays).buttonFor(root.mainCanvas.tool)
+        if (b) drawer.anchorItem = b
+        root.watchAnchor()
+    }
+
     /// Something selected without the lasso (a tap, a hold, a right-click): the
     /// lasso takes over to move or resize it, and this tool comes back once
     /// nothing is selected.
@@ -296,15 +322,18 @@ Rectangle {
                     spacing: 2
                     IconButton { iconName: "back"; tip: "Library"; implicitWidth: 36; implicitHeight: 36; onClicked: { canvas.finishEdit(); canvas.flush(); if (sidePane.item) { sidePane.item.canvas.finishEdit(); sidePane.item.canvas.flush() } root.back() } }
                     IconButton { iconName: "sidebar"; tip: "Pages sidebar"; implicitWidth: 36; implicitHeight: 36; iconColor: Theme.muted; onClicked: root.toggleSidebar() }
-                    IconButton { visible: !Theme.phone; iconName: "split"; tip: root.split ? "Close the side view" : "Side by side: another page or notebook beside this one"; active: root.split; implicitWidth: 36; implicitHeight: 36; iconColor: root.split ? Theme.accentContrast : Theme.muted; onClicked: root.toggleSplit() }
+                    IconButton { visible: !Theme.phone && !root.barFolded; iconName: "split"; tip: root.split ? "Close the side view" : "Side by side: another page or notebook beside this one"; active: root.split; implicitWidth: 36; implicitHeight: 36; iconColor: root.split ? Theme.accentContrast : Theme.muted; onClicked: root.toggleSplit() }
                     AbstractButton {
                         id: titleBtn
                         // In a daftar the bar beside it needs room: the title gives way (to 5.5em),
                         // and on narrow windows goes (the cover and the library show it).
                         visible: !root.daftar || root.width >= 1360
-                        Layout.maximumWidth: root.daftar ? Math.min(implicitWidth, 260) : 260
-                        Layout.fillWidth: !!root.daftar
-                        Layout.minimumWidth: root.daftar ? 82 : 0
+                        // It gives way (shortened with "…") down to its minimum; the tools
+                        // move over instead of covering it.
+                        Layout.maximumWidth: Math.min(implicitWidth, 260)
+                        Layout.preferredWidth: Math.min(implicitWidth, 260)
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: root.daftar ? 82 : Math.min(implicitWidth, 120)
                         implicitHeight: 32
                         implicitWidth: titleLabel.implicitWidth + 16
                         hoverEnabled: true
@@ -322,6 +351,7 @@ Rectangle {
                     }
                     // A daftar's class (switches section), New lesson, outline and its menu.
                     Pill {
+                        id: daftarPill
                         visible: !!root.daftar && !Theme.phone
                         Layout.leftMargin: 6
                         AbstractButton {
@@ -379,7 +409,9 @@ Rectangle {
                         IconButton { id: daftarMore; iconName: "more"; tip: "Student list, class export, daftar settings"; implicitWidth: 34; implicitHeight: 34; iconSize: 18; onClicked: root.daftarMenu(daftarMore) }
                     }
                     Rectangle { antialiasing: true;
-                        visible: !!(root.width > (root.rail ? 1100 : 1440) && !root.daftar)
+                        id: pageChip
+                        readonly property bool wanted: !!(root.width > (root.rail ? 1100 : 1440) && !root.daftar)
+                        visible: wanted && !root.barFolded
                         implicitHeight: 20
                         implicitWidth: chipLabel.implicitWidth + 18
                         radius: Theme.radius
@@ -392,15 +424,16 @@ Rectangle {
                 // Middle: the tools (or nothing, with them in the side rail).
                 ToolStrip {
                     id: trays
-                    visible: !root.rail && !Theme.phone
+                    visible: root.barTools && !root.toolsBelow
                     vertical: false
+                    maxLength: root.barRoom - (root.barFolded ? root.leftSlim + root.rightSlim : root.leftWide + root.rightWide) - 32
                     canvas: root.mainCanvas
                     prefs: root.toolPrefs
                     tools: root.tools
                     menu: root.mainMenu
                     drawerOpen: root.drawerOpen
                     onPicked: id => root.pick(id)
-                    onActiveButton: item => { if (!root.rail && !Theme.phone) drawer.anchorItem = item }
+                    onActiveButton: item => { if (root.barTools && !root.toolsBelow) drawer.anchorItem = item }
                     onAddColor: anchor => root.addRailColor(anchor)
                     onPickColor: root.pickingColor = true
                 }
@@ -414,16 +447,19 @@ Rectangle {
                     spacing: 8
                     Item { Layout.fillWidth: true }
                     Pill {
-                        visible: !Theme.phone
+                        id: findPill
+                        visible: !Theme.phone && !root.barFolded
                         IconButton { iconName: "search"; tip: "Find in this notebook (Ctrl+F)"; implicitWidth: 34; implicitHeight: 34; active: finder.active; onClicked: finder.active ? finder.close() : finder.open() }
                         IconButton { iconName: "sparkle"; tip: "Assistant: ask, or have it make things"; implicitWidth: 34; implicitHeight: 34; iconColor: Theme.accent; onClicked: assistant.opened ? assistant.close() : assistant.show({ id: root.notebookId, title: root.title, page: canvas.currentPage, daftar: !!root.daftar }) }
                     }
                     Pill {
+                        id: historyPill
                         IconButton { iconName: "undo"; tip: "Undo (Ctrl+Z)"; implicitWidth: 34; implicitHeight: 34; enabled: root.activeCanvas.canUndo; onClicked: root.activeCanvas.undo() }
                         IconButton { iconName: "redo"; tip: "Redo (Ctrl+Shift+Z)"; implicitWidth: 34; implicitHeight: 34; enabled: root.activeCanvas.canRedo; onClicked: root.activeCanvas.redo() }
                     }
                     Pill {
-                        visible: !Theme.phone
+                        id: paperPill
+                        visible: !Theme.phone && !root.barFolded
                         AbstractButton {
                             id: paperBtn
                             readonly property var meta: canvas.pages[canvas.currentPage] || ({})
@@ -439,8 +475,8 @@ Rectangle {
                             readonly property bool cover: String(meta.template || "").startsWith("cover")
                             onClicked: {
                                 if (paperPicker.opened || coverPicker.opened) { paperPicker.close(); coverPicker.close(); return }
-                                if (cover) coverPicker.show(paperBtn)
-                                else paperPicker.show(paperBtn, canvas.currentPage)
+                                if (cover) coverPicker.show(root.anchorFor(paperBtn))
+                                else paperPicker.show(root.anchorFor(paperBtn), canvas.currentPage)
                             }
                             background: Rectangle { antialiasing: true; radius: Theme.radius; color: paperBtn.hovered || paperPicker.opened || coverPicker.opened ? Theme.surface3 : "transparent"; Behavior on color { ColorAnimation { duration: 120 } } }
                             contentItem: RowLayout {
@@ -462,7 +498,8 @@ Rectangle {
                     }
                     // Things to put on the page, in one menu.
                     Pill {
-                        visible: !Theme.phone
+                        id: insertPill
+                        visible: !Theme.phone && !root.barFolded
                         AbstractButton {
                             id: insertBtn
                             readonly property bool open: menu.opened && menu.anchorItem === insertBtn
@@ -475,11 +512,11 @@ Rectangle {
                             onPressedChanged: if (pressed) tipDismissed = true
                             onHoveredChanged: if (!hovered) tipDismissed = false
                             ToolTip.text: "Insert a picture, a table, a graph, one of your pieces or a page"
-                            onClicked: menu.show(insertBtn, [
+                            onClicked: menu.show(root.anchorFor(insertBtn), [
                                 { icon: "image", label: "Image", sub: "A picture from your files", action: () => imageDialog.open() },
-                                { icon: "table", label: "Table", sub: "Rows and columns to type or write in", action: () => tablePicker.show(insertBtn) },
+                                { icon: "table", label: "Table", sub: "Rows and columns to type or write in", action: () => tablePicker.show(root.anchorFor(insertBtn)) },
                             { icon: "graph", label: "Graph", sub: "Plot functions, as you'd write them", action: () => graphDialog.show(null, false) },
-                                { icon: "stack", label: "My pieces", sub: "Something you saved to use again", action: () => piecesPanel.show(insertBtn) },
+                                { icon: "stack", label: "My pieces", sub: "Something you saved to use again", action: () => piecesPanel.show(root.anchorFor(insertBtn)) },
                                 { icon: "page", label: "Page", sub: "A new page after this one", action: () => root.activeCanvas.addPage(root.activeCanvas.currentPage + 1, "") },
                                 root.activeCanvas.contentsPageIndex() >= 0
                                     ? { icon: "contents", label: "Update the contents page", sub: "Its headings and page numbers, as they are now", action: () => { root.activeCanvas.insertContentsPage(); root.notify("Contents page updated", false) } }
@@ -505,7 +542,7 @@ Rectangle {
                     }
                     AbstractButton {
                         id: exportBtn
-                        visible: !Theme.phone
+                        visible: !Theme.phone && !root.barFolded
                         implicitHeight: 40
                         implicitWidth: exportRow.implicitWidth + 24
                         hoverEnabled: true
@@ -516,7 +553,7 @@ Rectangle {
                         onHoveredChanged: if (!hovered) tipDismissed = false
                         ToolTip.text: "Export as PDF, PowerPoint or image"
                         scale: pressed ? 0.96 : 1
-                        onClicked: menu.show(exportBtn, [
+                        onClicked: menu.show(root.anchorFor(exportBtn), [
                             { header: "WHOLE NOTEBOOK" },
                             { icon: "pdf", label: "PDF", action: () => exporter.run("pdf", "all") },
                             { icon: "slides", label: "PowerPoint (.pptx)", action: () => exporter.run("pptx", "all") },
@@ -538,6 +575,7 @@ Rectangle {
                         }
                     }
                     Pill {
+                        id: morePill
                         IconButton {
                             id: moreBtn
                             iconName: "more"; tip: "More"; implicitWidth: 34; implicitHeight: 34
@@ -548,6 +586,13 @@ Rectangle {
                                     { icon: "plus", label: "Insert…", action: () => Qt.callLater(() => insertBtn.clicked()) },
                                     { icon: "page", label: "Paper…", action: () => Qt.callLater(() => paperBtn.clicked()) },
                                     { icon: "download", label: "Export…", action: () => Qt.callLater(() => exportBtn.clicked()) },
+                                    { separator: true }] : root.barFolded ? [
+                                    { icon: "search", label: "Find in this notebook", key: "Ctrl+F", action: () => finder.open() },
+                                    { icon: "sparkle", label: "Assistant", action: () => assistant.show({ id: root.notebookId, title: root.title, page: canvas.currentPage, daftar: !!root.daftar }) },
+                                    { icon: "plus", label: "Insert…", action: () => Qt.callLater(() => insertBtn.clicked()) },
+                                    { icon: "page", label: paperBtn.cover ? "Cover…" : "Paper…", action: () => Qt.callLater(() => paperBtn.clicked()) },
+                                    { icon: "download", label: "Export…", action: () => Qt.callLater(() => exportBtn.clicked()) },
+                                    { icon: "split", label: "Side by side", toggle: root.split, action: () => root.toggleSplit() },
                                     { separator: true }] : []),
                                 { icon: "stylus", label: "Pen-only mode", toggle: AppSettings.store.penOnly, action: () => AppSettings.store.penOnly = !AppSettings.store.penOnly },
                                 { icon: "focus", label: "Focus mode", key: "F", toggle: root.focusMode, action: () => root.focusMode = !root.focusMode },
@@ -567,6 +612,66 @@ Rectangle {
                         }
                     }
                 }
+            }
+        }
+
+        // --- the tools, in a row of their own when the bar is too narrow for them ---
+        Rectangle {
+            id: toolRow
+            visible: root.toolsBelow && !root.focusMode
+            Layout.fillWidth: true
+            Layout.preferredHeight: visible ? 58 : 0
+            color: Theme.surface
+            z: 4
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Theme.border }
+            Flickable {
+                id: belowFlick
+                anchors.fill: parent
+                contentWidth: Math.max(width, belowTools.width + 24)
+                contentHeight: height
+                clip: true
+                flickableDirection: Flickable.HorizontalFlick
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: contentWidth > width
+                onContentXChanged: root.anchorMoved++
+                ToolStrip {
+                    id: belowTools
+                    x: Math.round((belowFlick.contentWidth - width) / 2)
+                    y: Math.round((belowFlick.height - height) / 2)
+                    vertical: false
+                    maxLength: root.barRoom - 4
+                    canvas: root.mainCanvas
+                    prefs: root.toolPrefs
+                    tools: root.tools
+                    menu: root.mainMenu
+                    drawerOpen: root.drawerOpen
+                    onPicked: id => root.pick(id)
+                    onActiveButton: item => { if (root.toolsBelow) drawer.anchorItem = item }
+                    onAddColor: anchor => root.addRailColor(anchor)
+                    onPickColor: root.pickingColor = true
+                }
+                // The wheel scrolls it sideways too.
+                WheelHandler {
+                    acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                    enabled: belowFlick.interactive
+                    onWheel: ev => {
+                        const d = ev.angleDelta.x !== 0 ? ev.angleDelta.x : ev.angleDelta.y
+                        belowFlick.contentX = Math.max(0, Math.min(belowFlick.contentWidth - belowFlick.width, belowFlick.contentX - d / 2))
+                    }
+                }
+            }
+            // Soft edges where there's more to scroll to.
+            Rectangle {
+                visible: belowFlick.contentX > 1
+                anchors { left: parent.left; top: parent.top; bottom: parent.bottom; bottomMargin: 1 }
+                width: 28
+                gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Theme.surface } GradientStop { position: 1; color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0) } }
+            }
+            Rectangle {
+                visible: belowFlick.contentX < belowFlick.contentWidth - belowFlick.width - 1
+                anchors { right: parent.right; top: parent.top; bottom: parent.bottom; bottomMargin: 1 }
+                width: 28
+                gradient: Gradient { orientation: Gradient.Horizontal; GradientStop { position: 0; color: Qt.rgba(Theme.surface.r, Theme.surface.g, Theme.surface.b, 0) } GradientStop { position: 1; color: Theme.surface } }
             }
         }
 
@@ -1115,7 +1220,7 @@ Rectangle {
         dialog.ask("Save to my pieces", [{ name: "name", label: "Name", value: "" , placeholder: "Triangle, signature, stamp…" }], "Save", r => {
             try {
                 InkleafCore.call("saveSnippet", { name: r.name.trim(), data: p.elements, preview: p.preview, width: p.width, height: p.height, notebookId: view.notebookId })
-                Notice.post("Saved to your pieces", false, { icon: "stack", actionLabel: "Show", action: () => piecesPanel.show(insertBtn) })
+                Notice.post("Saved to your pieces", false, { icon: "stack", actionLabel: "Show", action: () => piecesPanel.show(root.anchorFor(insertBtn)) })
             } catch (e) {
                 root.notify(String(e.message || e), true)
             }
