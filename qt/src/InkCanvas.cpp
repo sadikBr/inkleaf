@@ -48,6 +48,8 @@
 /// Page pictures drawn the current way start with this (a data: URL parameter):
 /// older ones are redrawn in the background.
 static constexpr const char* kThumbPrefix = "data:image/jpeg;v=2;base64,";
+/// How long the pen stays still on ink to select it, and on blank paper to place a point.
+static constexpr int kHoldSelectMs = 500, kHoldPointMs = 900;
 /// How much of each thumbnail the pages come with (the core's THUMBNAIL_BRIEF).
 static constexpr int kThumbBrief = 48;
 
@@ -236,10 +238,11 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
   m_pendingMoveTimer.setInterval(kMoveEveryMs);
   connect(&m_pendingMoveTimer, &QTimer::timeout, this, &InkCanvas::flushPendingMove);
   m_holdSelect.setSingleShot(true);
-  m_holdSelect.setInterval(500);
+  m_holdSelect.setInterval(kHoldSelectMs);
   connect(&m_holdSelect, &QTimer::timeout, this, [this] {
     // Held still on ink: no dot, that word selected.
     if (!m_ed || m_g.kind != Gesture::Draw || m_holdIds.isEmpty()) return;
+    if (holdLate(m_holdSelect, kHoldSelectMs)) return;
     m_ed->cancel();
     const bool stylus = m_g.stylus, touch = m_g.touch;
     m_g = Gesture();
@@ -268,10 +271,12 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
     if (m_g.kind == Gesture::None) m_snapPoll.stop();
   });
   m_holdPoint.setSingleShot(true);
-  m_holdPoint.setInterval(650);
+  // (Longer than a firm dot lasts: dotting never makes points.)
+  m_holdPoint.setInterval(kHoldPointMs);
   connect(&m_holdPoint, &QTimer::timeout, this, [this] {
     // Held still with the pen where there's nothing: no dot of ink, a point.
     if (!m_ed || m_g.kind != Gesture::Draw || m_holdPage < 0) return;
+    if (holdLate(m_holdPoint, kHoldPointMs)) return;
     m_ed->cancel();
     m_g = Gesture();
     m_liveChanged = true;
@@ -2890,12 +2895,16 @@ void InkCanvas::press(QPointF s, float pressure, bool stylus, const QString& too
     if (!m_holdIds.isEmpty()) {
       m_holdPage = pi;
       m_holdFrom = s;
-      m_holdSelect.start();
+      m_holdStartMs = nowMs();
+      m_holdRechecked = false;
+      m_holdSelect.start(kHoldSelectMs);
     } else if (tool == "pen") {
       // On blank paper, with the pen: a point if it stays.
       m_holdPage = pi;
       m_holdFrom = s;
-      m_holdPoint.start();
+      m_holdStartMs = nowMs();
+      m_holdRechecked = false;
+      m_holdPoint.start(kHoldPointMs);
     }
   }
   if (r == "draw") {
@@ -3018,6 +3027,18 @@ void InkCanvas::setHover(QPointF p) {
   } else if (!m_hoverTimer.isActive()) {
     m_hoverTimer.start();
   }
+}
+
+bool InkCanvas::holdLate(QTimer& timer, int interval) {
+  // The app was busy (it went off late): the pen may have lifted meanwhile,
+  // with its release still waiting to be read. Looked at again in a moment,
+  // once that's in, so a quick dot is never taken for a held pen.
+  if (!m_holdRechecked && nowMs() - m_holdStartMs > interval + 100) {
+    m_holdRechecked = true;
+    timer.start(150);
+    return true;
+  }
+  return false;
 }
 
 void InkCanvas::selectAt(QPointF s) {

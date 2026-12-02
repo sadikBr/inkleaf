@@ -719,6 +719,11 @@ private:
   void askThumbnail(int i);
   /// The last press on the page (thumbnails wait until a moment after).
   double m_lastInputMs = -1e9, m_lastDragMs = -1e9;
+  /// When the pen went down for a hold (a point, a word selected), and whether
+  /// a late timer was looked at again (see holdLate).
+  double m_holdStartMs = 0;
+  bool m_holdRechecked = false;
+  bool holdLate(QTimer& timer, int interval);
   /// Scrolls so the part of page `page` just undone or redone shows (if it doesn't).
   void showChange(int page, double x, double y, double w, double h);
   /// Carries out (forward) or takes back a page change; false if it couldn't.
