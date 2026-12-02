@@ -14,11 +14,11 @@ Item {
     signal moreRequested()
 
     readonly property var tips: ({
-        pen: { icon: "pen", title: "Your pen does more", text: "Draw a shape and <b>hold still</b>: it becomes a clean line, circle or box. <b>Scribble</b> over ink to erase it. <b>Hold still on writing</b> to select it, then drag it. Tap the pen again for other pens, colours, sizes and dashed lines." },
+        pen: { icon: "pen", title: "Your pen does more", text: "Draw a shape and <b>hold still</b>: it becomes a clean line, circle or box. <b>Scribble</b> over ink to erase it. Tap the pen again for other pens, colours, sizes and dashed lines." },
         brush: { icon: "brush", title: "Brushes", text: "Ink brush, flat brush, airbrush, chalk, crayon, watercolour, marker and neon: <b>tap the brush again</b> to choose. Each one keeps its own colour and size." },
         highlighter: { icon: "highlighter", title: "Highlighting", text: "It goes behind your writing. <b>Hold still</b> at the end of a swipe to make it perfectly straight." },
         eraser: { icon: "eraser", title: "Erasing", text: "Tap the eraser again to erase <b>parts of strokes</b> or <b>whole strokes</b>. With a pen you can also just scribble over ink to erase it." },
-        lasso: { icon: "lasso", title: "Selecting", text: "Draw around things to select them. You don't always need the lasso: with any pen, <b>tap</b> a text box, picture or sticky note, <b>hold still</b> on writing, or <b>right-click</b> anything." },
+        lasso: { icon: "lasso", title: "Selecting", text: "Draw around things to select them, or <b>tap</b> a text box, picture or sticky note. Then move, resize, turn, copy or change them. (The pens only write: selecting is this tool's.)" },
         shape: { icon: "shape", title: "Shapes", text: "Draw it roughly and it's tidied up. <b>Tap the shape tool again</b> for a kind of shape, fill, and dashed or dotted lines." },
         laser: { icon: "laser", title: "Laser pointer", text: "Point at things while you explain; the trail fades by itself. Press <b>F5</b> to present the page on another screen." }
     })

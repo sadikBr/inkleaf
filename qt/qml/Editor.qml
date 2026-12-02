@@ -91,7 +91,7 @@ Rectangle {
         root.watchAnchor()
     }
 
-    /// Something selected without the lasso (a tap, a hold, a right-click): the
+    /// Something selected without the lasso (found, linked to, pasted): the
     /// lasso takes over to move or resize it, and this tool comes back once
     /// nothing is selected.
     property string returnTool: ""

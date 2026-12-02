@@ -2864,25 +2864,11 @@ void InkCanvas::press(QPointF s, float pressure, bool stylus, const QString& too
   if (!m_pages[pi].synced) syncPage(pi);
   const QPointF p = toPageOf(pi, s);
   m_g.page = pi;
-  // Selecting with any writing tool: a tap on a placed thing selects it (a
-  // stroke starts instead if the pen moves), and holding still on ink selects
-  // that word. Not the eraser (it erases), nor the side button or eraser end.
-  // (Not with a mark chosen: its tap places the mark on the line under it.)
-  const bool picks = toolOverride.isEmpty() && !m_skipTapSelect && (tool == "pen" || tool == "brush" || tool == "highlighter" || (tool == "shape" && !ed::isMarkKind(m_shapeKind)));
+  // Only the selection tool selects: the pen writes wherever it goes (on
+  // text, pictures and ink too). It can place a point, held still on blank paper.
   m_holdSelect.stop();
   m_holdPoint.stop();
   m_holdIds.clear();
-  if (picks) {
-    const QString obj = m_ed->objectAt(pi, p.x(), p.y());
-    if (!obj.isEmpty()) {
-      m_g.kind = Gesture::TapSelect;
-      m_g.tapStart = s;
-      m_g.tapId = obj;
-      m_g.tapPressure = pressure;
-      m_g.tapMods = mods;
-      return;
-    }
-  }
   m_ed->scratchOut = m_scratchOut;
   const QString r = m_ed->down(pi, p.x(), p.y(), pressure, inputMs(), tool == "brush" ? QStringLiteral("pen") : tool, bool(mods & Qt::ShiftModifier));
 #ifdef Q_OS_ANDROID
@@ -2890,22 +2876,13 @@ void InkCanvas::press(QPointF s, float pressure, bool stylus, const QString& too
   m_snapPoll.start();
 #endif
   m_g.kind = Gesture::Core;
-  if (r == "draw" && picks && tool != "shape") {
-    m_holdIds = m_ed->inkAt(pi, p.x(), p.y());
-    if (!m_holdIds.isEmpty()) {
-      m_holdPage = pi;
-      m_holdFrom = s;
-      m_holdStartMs = nowMs();
-      m_holdRechecked = false;
-      m_holdSelect.start(kHoldSelectMs);
-    } else if (tool == "pen") {
-      // On blank paper, with the pen: a point if it stays.
-      m_holdPage = pi;
-      m_holdFrom = s;
-      m_holdStartMs = nowMs();
-      m_holdRechecked = false;
-      m_holdPoint.start(kHoldPointMs);
-    }
+  // On blank paper (no ink, picture, text or note there), with the pen: a point if it stays.
+  if (r == "draw" && toolOverride.isEmpty() && tool == "pen" && m_ed->inkAt(pi, p.x(), p.y()).isEmpty() && m_ed->objectAt(pi, p.x(), p.y()).isEmpty()) {
+    m_holdPage = pi;
+    m_holdFrom = s;
+    m_holdStartMs = nowMs();
+    m_holdRechecked = false;
+    m_holdPoint.start(kHoldPointMs);
   }
   if (r == "draw") {
     m_g.kind = Gesture::Draw;
@@ -3079,12 +3056,9 @@ void InkCanvas::release() {
     emit pointerChanged();
   }
   if (k == Gesture::Pan) {
-    // A right-click (not a drag): select what's under it, whatever the tool.
-    const bool click = m_g.rightClick && QLineF(m_g.tapStart, m_g.lastScreen).length() < 4;
-    const QPointF at = m_g.tapStart;
+    // (A right-click selects nothing: only the selection tool does.)
     m_g = Gesture();
     updateCursor();
-    if (click) selectAt(at);
     return;
   }
   if (k == Gesture::Laser) {

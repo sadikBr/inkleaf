@@ -7,6 +7,7 @@ section here before it can be published (`scripts/check-version.py`).
 
 ## 0.22.4
 
+- Only the selection tool selects: the pens write wherever they go. Tapping a text box, picture or sticky note, holding the pen still on writing, or right-clicking no longer selects it.
 - A dot made with the pen no longer turns into a point (the grey dot labelled A) by itself: a point now needs the pen held still a little longer, and a moment when the app was busy is no longer taken for a held pen.
 - Writing on a PDF no longer stutters: the page thumbnails made in the background (a long PDF has hundreds) now wait for a pause in your writing, and saving a PDF page no longer draws the whole PDF page again for its thumbnail.
 
