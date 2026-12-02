@@ -159,7 +159,24 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
   // Pages without a picture yet (new pages, the daftar's, imported PDFs'):
   // one at a time while nothing else is going on.
   connect(&m_thumbFill, &QTimer::timeout, this, [this] {
-    if (m_g.kind != Gesture::None || m_scrollGlide.isActive()) return m_thumbFill.start(250);
+    // Not while you write or scroll (between strokes too): a moment after.
+    if (m_g.kind != Gesture::None || m_scrollGlide.isActive() || nowMs() - m_lastInputMs < 1500) return m_thumbFill.start(400);
+    // PDF pages drawn for their thumbnails: made into them, a few at a time.
+    if (!m_thumbReady.isEmpty()) {
+      QElapsedTimer made;
+      made.start();
+      int n = 0;
+      for (auto it = m_thumbReady.begin(); it != m_thumbReady.end() && made.elapsed() < 16;) {
+        const int at = pageIndexOf(it.key());
+        if (at >= 0) storeThumbnail(at, &it.value()), ++n;
+        it = m_thumbReady.erase(it);
+      }
+      if (n) {
+        ++m_thumbRev;
+        emit thumbsChanged();
+      }
+      return m_thumbFill.start(40);
+    }
     // The pages nearest the one you're on first, as many as fit in a short
     // moment; then a breath, so writing and scrolling never wait for them.
     auto stale = [this](int i) {
@@ -178,31 +195,9 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
     for (int i : order) {
       Page& p = m_pages[size_t(i)];
       // A PDF page: its PDF drawn on the renderer's thread, a few at a time
-      // (after the pages on screen), and the thumbnail made when it's back.
+      // (after the pages on screen); the thumbnail is made when it's back.
       if (p.hasPdf()) {
-        if (m_thumbPending.contains(p.id) || PdfRenderQueue::instance().waiting(PdfRenderQueue::Thumbnail) >= 6) continue;
-        const double s = (p.tmpl.startsWith("cover") ? 420.0 : 300.0) / p.w;
-        const QString asset = p.meta["backgroundAsset"].toString();
-        const int bp = p.meta["backgroundPage"].toInt();
-        const QSizeF ps = PdfDocs::instance().pageSize(asset, bp);
-        if (ps.isEmpty()) {
-          storeThumbnail(i);
-          ++drawn;
-          continue;
-        }
-        const QString id = p.id;
-        m_thumbPending.insert(id);
-        PdfRenderQueue::instance().request(QString("%1/%2/t").arg(quintptr(this)).arg(id), PdfRenderQueue::Thumbnail, asset, bp, s * p.w / ps.width(), {}, this,
-                                           [this, id](const QImage& bg) {
-                                             m_thumbPending.remove(id);
-                                             const int at = pageIndexOf(id);
-                                             if (at >= 0 && !bg.isNull()) {
-                                               storeThumbnail(at, &bg);
-                                               ++m_thumbRev;
-                                               emit thumbsChanged();
-                                             }
-                                             if (!m_thumbFill.isActive()) m_thumbFill.start(40);
-                                           });
+        if (!m_thumbPending.contains(p.id) && !m_thumbReady.contains(p.id) && !m_thumbFailed.contains(p.id) && PdfRenderQueue::instance().waiting(PdfRenderQueue::Thumbnail) < 6) askThumbnail(i);
         continue;
       }
       storeThumbnail(i);
@@ -766,6 +761,28 @@ void InkCanvas::flush() {
   emit thumbsChanged();
 }
 
+void InkCanvas::askThumbnail(int i) {
+  if (i < 0 || i >= int(m_pages.size())) return;
+  Page& p = m_pages[size_t(i)];
+  if (!p.hasPdf() || m_thumbPending.contains(p.id) || m_thumbFailed.contains(p.id)) return;
+  const double s = (p.tmpl.startsWith("cover") ? 420.0 : 300.0) / p.w;
+  const QString asset = p.meta["backgroundAsset"].toString();
+  const int bp = p.meta["backgroundPage"].toInt();
+  const QSizeF ps = PdfDocs::instance().pageSize(asset, bp);
+  if (ps.isEmpty()) return;
+  const QString id = p.id;
+  m_thumbPending.insert(id);
+  PdfRenderQueue::instance().request(QString("%1/%2/t").arg(quintptr(this)).arg(id), PdfRenderQueue::Thumbnail, asset, bp, s * p.w / ps.width(), {}, this,
+                                     [this, id](const QImage& bg, bool tried) {
+                                       m_thumbPending.remove(id);
+                                       // (Couldn't be drawn: not tried again this time.)
+                                       if (bg.isNull() && tried) m_thumbFailed.insert(id);
+                                       // Made into a thumbnail later, when nothing's going on.
+                                       if (!bg.isNull()) m_thumbReady.insert(id, bg);
+                                       if (!m_thumbFill.isActive()) m_thumbFill.start(40);
+                                     });
+}
+
 void InkCanvas::storeThumbnail(int i, const QImage* pdf) {
   if (i < 0 || i >= int(m_pages.size())) return;
   Page& p = m_pages[i];
@@ -783,7 +800,11 @@ void InkCanvas::storeThumbnail(int i, const QImage* pdf) {
     painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.drawImage(QRectF(0, 0, bg.width(), bg.height()), *pdf);
   } else if (p.hasPdf()) {
-    bg = paperWithBackground(p, s, {});
+    // The page as it's shown (its PDF already drawn), made small; never the
+    // PDF drawn again here, on the thread you write on. Not drawn yet: in the
+    // background, like a new PDF's.
+    if (p.paperImg.isNull() || p.paperScale <= 0) return askThumbnail(i);
+    bg = p.paperImg.scaled(QSize(int(std::ceil(p.w * s)), int(std::ceil(p.h * s))), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
   }
   const auto c = draw::renderPage(p.tmpl, p.paper, p.w, p.h, sceneJson(i), s, bg);
   QByteArray bytes;
@@ -2615,6 +2636,15 @@ void InkCanvas::askBackground(int i, double scale, QRectF region, bool detail) {
   Page& p = m_pages[size_t(i)];
   if (!detail && p.paperPending == scale) return;
   if (detail && p.detailPending == scale && p.detailPendingRect == region) return;
+  // It couldn't be drawn in the background: again in a moment, and after a
+  // few tries, here (as before), so it shows all the same.
+  if (p.bgFailures >= 3) {
+    QImage img = paperWithBackground(p, scale, region);
+    if (detail) p.detailImg = std::move(img), p.detailRect = region, p.detailScale = scale, p.detailDirty = true;
+    else p.paperImg = std::move(img), p.paperScale = scale, p.paperDirty = true;
+    return;
+  }
+  if (nowMs() < p.bgRetryAt) return;
   const QString asset = p.meta["backgroundAsset"].toString();
   const int bp = p.meta["backgroundPage"].toInt();
   const QSizeF ps = PdfDocs::instance().pageSize(asset, bp);
@@ -2630,32 +2660,51 @@ void InkCanvas::askBackground(int i, double scale, QRectF region, bool detail) {
   const QRectF pdfRegion = region.isEmpty() ? QRectF() : QRectF(region.x() / fit, region.y() / fit, region.width() / fit, region.height() / fit);
   const QString id = p.id;
   const QString key = QString("%1/%2/%3").arg(quintptr(this)).arg(id, detail ? "d" : "p");
-  PdfRenderQueue::instance().request(key, PdfRenderQueue::View, asset, bp, scale * fit, pdfRegion, this, [this, id, scale, region, detail](const QImage& bg) {
-    const int at = pageIndexOf(id);
-    if (at < 0) return;
-    Page& p = m_pages[size_t(at)];
-    // Asked again since (a new zoom): that one's answer counts.
-    if ((detail ? p.detailPending : p.paperPending) != scale || (detail && p.detailPendingRect != region)) return;
-    (detail ? p.detailPending : p.paperPending) = 0;
-    if (bg.isNull()) return refresh();  // (not drawn: asked again if still wanted)
-    QImage img = draw::paperImage(p.tmpl, p.paper, p.w, p.h, scale, region);
-    {
-      QPainter painter(&img);
-      painter.setRenderHint(QPainter::SmoothPixmapTransform);
-      painter.drawImage(QRectF(0, 0, img.width(), img.height()), bg);
+  PdfRenderQueue::instance().request(key, PdfRenderQueue::View, asset, bp, scale * fit, pdfRegion, this,
+                                     [this, id, scale, region, detail](const QImage& bg, bool tried) { putBackground(id, scale, region, detail, bg, tried); });
+}
+
+void InkCanvas::putBackground(const QString& id, double scale, QRectF region, bool detail, const QImage& bg, bool tried) {
+  // Mid-stroke: put in once the pen lifts (making it takes a moment).
+  if (m_g.kind != Gesture::None) {
+    QTimer::singleShot(120, this, [this, id, scale, region, detail, bg, tried] { putBackground(id, scale, region, detail, bg, tried); });
+    return;
+  }
+  const int at = pageIndexOf(id);
+  if (at < 0) return;
+  Page& p = m_pages[size_t(at)];
+  // Asked again since (a new zoom): that one's answer counts.
+  if ((detail ? p.detailPending : p.paperPending) != scale || (detail && p.detailPendingRect != region)) return;
+  (detail ? p.detailPending : p.paperPending) = 0;
+  if (bg.isNull()) {
+    // Let go unwanted: asked again if it's wanted after all. Couldn't be
+    // drawn: not again at once (that would keep the app busy), in a while.
+    if (tried) {
+      ++p.bgFailures;
+      p.bgRetryAt = nowMs() + 1000.0 * p.bgFailures;
+      QTimer::singleShot(int(1000 * p.bgFailures) + 10, this, [this] { refresh(); });
+      return;
     }
-    if (detail) {
-      p.detailImg = std::move(img);
-      p.detailRect = region;
-      p.detailScale = scale;
-      p.detailDirty = true;
-    } else {
-      p.paperImg = std::move(img);
-      p.paperScale = scale;
-      p.paperDirty = true;
-    }
-    update();
-  });
+    return refresh();
+  }
+  p.bgFailures = 0;
+  QImage img = draw::paperImage(p.tmpl, p.paper, p.w, p.h, scale, region);
+  {
+    QPainter painter(&img);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(QRectF(0, 0, img.width(), img.height()), bg);
+  }
+  if (detail) {
+    p.detailImg = std::move(img);
+    p.detailRect = region;
+    p.detailScale = scale;
+    p.detailDirty = true;
+  } else {
+    p.paperImg = std::move(img);
+    p.paperScale = scale;
+    p.paperDirty = true;
+  }
+  update();
 }
 
 void InkCanvas::renderPictures(bool missingOnly) {
@@ -2763,6 +2812,7 @@ bool InkCanvas::navigatesOnly(bool stylus) const { return m_penOnly && !stylus &
 
 void InkCanvas::press(QPointF s, float pressure, bool stylus, const QString& toolOverride, bool touch, Qt::KeyboardModifiers mods) {
   if (!m_ed) return;
+  m_lastInputMs = nowMs();
   m_scrollGlide.stop();
   m_g = Gesture();
   // A press on the page while the options drawer is open closes it. A stroke
@@ -2879,6 +2929,13 @@ void InkCanvas::press(QPointF s, float pressure, bool stylus, const QString& too
 }
 
 void InkCanvas::drag(QPointF s, float pressure, bool stylus, Qt::KeyboardModifiers mods) {
+  // (INKLEAF_TRACE: the app falling behind the pen, mid-stroke.)
+  static const bool traceGaps = qEnvironmentVariableIsSet("INKLEAF_TRACE");
+  if (traceGaps) {
+    const double now = nowMs();
+    if (m_g.kind != Gesture::None && m_lastDragMs >= m_lastInputMs && now - m_lastDragMs > 50) qInfo("pen gap %.0f ms", now - m_lastDragMs);
+    m_lastDragMs = now;
+  }
   // Moved: not the tap that closes the drawer, a stroke.
   if (m_dismissing && QLineF(m_dismissFrom, s).length() >= 6) m_dismissing = false;
   // Moved: not a hold on ink.

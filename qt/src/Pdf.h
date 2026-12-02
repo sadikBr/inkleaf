@@ -70,9 +70,11 @@ public:
   static PdfRenderQueue& instance();
   enum Priority { View, Thumbnail };
   /// Page `page` of `asset` drawn `scale` pixels per page unit (only `region`
-  /// when it isn't empty); `done` gets it on the GUI thread, if `receiver` is still there.
-  void request(const QString& key, Priority priority, const QString& asset, int page, double scale, QRectF region, QObject* receiver,
-               std::function<void(const QImage&)> done);
+  /// when it isn't empty); `done` gets it on the GUI thread, if `receiver` is
+  /// still there: a null image when it couldn't be drawn, or (`tried` false)
+  /// when it was let go, unwanted, without trying.
+  using Done = std::function<void(const QImage&, bool tried)>;
+  void request(const QString& key, Priority priority, const QString& asset, int page, double scale, QRectF region, QObject* receiver, Done done);
   /// Asks still waiting, of one priority.
   int waiting(Priority priority) const;
   ~PdfRenderQueue();

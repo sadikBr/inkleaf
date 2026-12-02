@@ -5,6 +5,10 @@ Updates → What's new) and on its GitHub release. Keep them short, one line
 per change, written for the people using Inkleaf. A release needs its
 section here before it can be published (`scripts/check-version.py`).
 
+## 0.22.4
+
+- Writing on a PDF no longer stutters: the page thumbnails made in the background (a long PDF has hundreds) now wait for a pause in your writing, and saving a PDF page no longer draws the whole PDF page again for its thumbnail.
+
 ## 0.22.3
 
 - Long PDFs (hundreds of pages) open in a moment and scroll smoothly: their pages are drawn in the background, so writing and scrolling never wait for them; pages far from where you are let go of their pictures, so memory stays low; and the page thumbnails are made in the background too, then read only as they're shown.

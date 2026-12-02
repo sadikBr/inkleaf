@@ -202,7 +202,7 @@ struct PdfRenderQueue::Impl {
     double scale = 1;
     QRectF region;
     QPointer<QObject> receiver;
-    std::function<void(const QImage&)> done;
+    PdfRenderQueue::Done done;
   };
   mutable std::mutex lock;
   std::condition_variable wake;
@@ -249,7 +249,7 @@ struct PdfRenderQueue::Impl {
       if (!r) continue;
       QMetaObject::invokeMethod(
           r, [receiver = a.receiver, done = std::move(a.done), img = std::move(img)] {
-            if (receiver) done(img);
+            if (receiver) done(img, true);
           },
           Qt::QueuedConnection);
     }
@@ -274,10 +274,14 @@ PdfRenderQueue::~PdfRenderQueue() {
   if (d->worker.joinable()) d->worker.join();
 }
 
-void PdfRenderQueue::request(const QString& key, Priority priority, const QString& asset, int page, double scale, QRectF region, QObject* receiver,
-                             std::function<void(const QImage&)> done) {
+void PdfRenderQueue::request(const QString& key, Priority priority, const QString& asset, int page, double scale, QRectF region, QObject* receiver, Done done) {
   const QString path = PdfDocs::instance().filePath(asset);
-  if (path.isEmpty()) return;
+  if (path.isEmpty()) {
+    // (Nothing to draw from: said at once.)
+    QPointer<QObject> r(receiver);
+    QMetaObject::invokeMethod(receiver, [r, done = std::move(done)] { if (r) done(QImage(), true); }, Qt::QueuedConnection);
+    return;
+  }
   std::vector<Impl::Ask> dropped;
   {
     std::lock_guard<std::mutex> l(d->lock);
@@ -294,7 +298,7 @@ void PdfRenderQueue::request(const QString& key, Priority priority, const QStrin
   }
   d->wake.notify_one();
   for (Impl::Ask& a : dropped)
-    if (a.receiver) QMetaObject::invokeMethod(a.receiver, [receiver = a.receiver, done = std::move(a.done)] { if (receiver) done(QImage()); }, Qt::QueuedConnection);
+    if (a.receiver) QMetaObject::invokeMethod(a.receiver, [receiver = a.receiver, done = std::move(a.done)] { if (receiver) done(QImage(), false); }, Qt::QueuedConnection);
 }
 
 int PdfRenderQueue::waiting(Priority priority) const {

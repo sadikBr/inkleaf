@@ -478,6 +478,10 @@ private:
     /// A PDF page being drawn on the renderer's thread: at what scale (0: none),
     /// and for the zoomed-in part, where.
     double paperPending = 0, detailPending = 0;
+    /// Times its PDF couldn't be drawn in the background, and when to try again
+    /// (after a few: drawn here, as before).
+    int bgFailures = 0;
+    double bgRetryAt = 0;
     /// Its pictures were let go (far from the view): the GPU's go too.
     bool paperDropped = false;
     QRectF detailPendingRect;
@@ -705,8 +709,16 @@ private:
   /// at `scale`; `detail`: the zoomed-in part `region`. Until then: what it had,
   /// or the paper alone.
   void askBackground(int i, double scale, QRectF region, bool detail);
-  /// PDF pages' thumbnails being drawn (by page id).
+  /// …and the drawn PDF page put in (over the paper) when it's back.
+  void putBackground(const QString& id, double scale, QRectF region, bool detail, const QImage& bg, bool tried);
+  /// PDF pages' thumbnails being drawn (by page id), and those drawn, waiting
+  /// to be made into thumbnails (when you're not writing).
   QSet<QString> m_thumbPending;
+  QHash<QString, QImage> m_thumbReady;
+  QSet<QString> m_thumbFailed;
+  void askThumbnail(int i);
+  /// The last press on the page (thumbnails wait until a moment after).
+  double m_lastInputMs = -1e9, m_lastDragMs = -1e9;
   /// Scrolls so the part of page `page` just undone or redone shows (if it doesn't).
   void showChange(int page, double x, double y, double w, double h);
   /// Carries out (forward) or takes back a page change; false if it couldn't.
