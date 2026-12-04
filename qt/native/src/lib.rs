@@ -140,6 +140,7 @@ impl Core {
             "inkTexts" => to(&db.ink_texts(&a.s("notebookId")?)?.into_iter().map(|(id, text)| json!({ "pageId": id, "text": text })).collect::<Vec<_>>()),
             "setPageInkText" => to(&db.set_page_ink_text(&a.s("pageId")?, &a.s("text")?)?),
             "saveElements" => to(&db.save_elements(&a.s("pageId")?, &a.de::<Vec<Element>>("elements")?)?),
+            "saveElementsDelta" => to(&db.save_elements_delta(&a.s("pageId")?, &a.de::<Vec<Element>>("upsert")?, &a.de::<Vec<String>>("remove")?)?),
             // shape and symbol recognition (points: [x, y, …])
             "recognizeShape" => to(&recognize::beautify::recognize_shape(&p2s(&a.de::<Vec<Vec<f64>>>("points")?))),
             "beautify" => to(&recognize::beautify::beautify(&p2s(&a.de::<Vec<Vec<f64>>>("points")?))),

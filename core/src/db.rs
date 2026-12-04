@@ -1873,6 +1873,42 @@ impl Db {
         Ok(())
     }
 
+    /// Changes a page's elements, atomically: `upsert` are added (or take the
+    /// place of those with their ids) and `remove` go; the rest stay as they
+    /// are. What a page's save writes: only what changed since the last one,
+    /// not every stroke and picture on the page each time.
+    pub fn save_elements_delta(&self, page_id: &str, upsert: &[Element], remove: &[String]) -> AppResult<()> {
+        let mut conn = self.conn();
+        let (notebook_id, lock) = page_notebook(&conn, page_id)?;
+        let key = self.need_key(&lock)?;
+        let tx = conn.transaction()?;
+        {
+            let mut delete = tx.prepare("DELETE FROM elements WHERE id = ?1 AND page_id = ?2")?;
+            for id in remove {
+                delete.execute(params![id, page_id])?;
+            }
+            // (Two plain statements, not one "INSERT … ON CONFLICT": that one's
+            // conflict rule would override the sync triggers' own "OR IGNORE".)
+            let mut update = tx.prepare("UPDATE elements SET page_id = ?2, kind = ?3, z = ?4, data = ?5, text_content = ?6 WHERE id = ?1")?;
+            let mut insert = tx.prepare("INSERT INTO elements (id, page_id, kind, z, data, text_content) VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+            for el in upsert {
+                // Encrypted when locked (and kept out of search).
+                let (data, text) = match &key {
+                    Some(k) => (lock::encrypt_text(k, &el.data.to_string()), None),
+                    None => (el.data.to_string(), el.data.get("text").and_then(|t| t.as_str()).map(str::to_string)),
+                };
+                if update.execute(params![el.id, page_id, el.kind, el.z, data, text])? == 0 {
+                    insert.execute(params![el.id, page_id, el.kind, el.z, data, text])?;
+                }
+            }
+        }
+        let now = now_ms();
+        tx.execute("UPDATE pages SET updated_at = ?2 WHERE id = ?1", params![page_id, now])?;
+        tx.execute("UPDATE notebooks SET updated_at = ?2 WHERE id = ?1", params![notebook_id, now])?;
+        tx.commit()?;
+        Ok(())
+    }
+
     // ----------------------------------------------------------------- search
 
     /// Case-insensitive search across notebook titles, folder names and typed
@@ -2708,6 +2744,32 @@ mod tests {
         assert!(db.notes_for_ai(Some(&nb.id), "", 10_000).unwrap().contains("[handwriting]") == false);
         db.lock_all();
         assert!(db.notes_for_ai(Some(&nb.id), "", 10_000).is_err());
+    }
+
+    #[test]
+    fn a_page_saves_only_what_changed() {
+        let db = db();
+        let nb = notebook(&db, "Notes");
+        let page = db.pages(&nb.id).unwrap()[0].id.clone();
+        let el = |id: &str, z: i64, text: &str| Element { id: id.into(), kind: "text".into(), z, data: serde_json::json!({ "id": id, "kind": "text", "text": text }) };
+        db.save_elements(&page, &[el("a", 1, "one"), el("b", 2, "two"), el("c", 3, "three")]).unwrap();
+        // One changed, one gone, one new: the rest untouched, the order by z.
+        db.save_elements_delta(&page, &[el("b", 2, "TWO"), el("d", 4, "four")], &["a".to_string()]).unwrap();
+        let now = db.elements(&page).unwrap();
+        let ids: Vec<&str> = now.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["b", "c", "d"]);
+        assert_eq!(now[0].data["text"], "TWO");
+        assert_eq!(now[1].data["text"], "three");
+        // Found by search as any saved text is.
+        assert_eq!(db.search("four").unwrap().len(), 1);
+        assert!(db.search("one").unwrap().is_empty());
+        // Nothing to change is fine; a locked notebook's are encrypted the same way.
+        db.save_elements_delta(&page, &[], &[]).unwrap();
+        db.lock_notebook(&nb.id, "hunter22").unwrap();
+        db.save_elements_delta(&page, &[el("e", 5, "secret five")], &["d".to_string()]).unwrap();
+        assert!(!raw_rows(&db, &nb.id).contains("secret five"));
+        let ids: Vec<String> = db.elements(&page).unwrap().into_iter().map(|e| e.id).collect();
+        assert_eq!(ids, ["b", "c", "e"]);
     }
 
     #[test]

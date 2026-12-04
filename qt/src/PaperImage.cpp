@@ -143,8 +143,7 @@ QImage InkSampleImage::requestImage(const QString& id, QSize* size, const QSize&
   const QStringList p = id.split('/');
   // A picture on a page, whole (for cropping it): image://ink/picture/<key>.
   if (p.value(0) == "picture") {
-    const QImage* im = draw::imageFor(pictureSources().value(p.value(1)));
-    QImage img = im ? *im : QImage();
+    QImage img = draw::imageFor(pictureSources().value(p.value(1)));
     if (!img.isNull() && requested.isValid() && !requested.isEmpty() && (img.width() > requested.width() || img.height() > requested.height()))
       img = img.scaled(requested, Qt::KeepAspectRatio, Qt::SmoothTransformation);
     if (size) *size = img.size();

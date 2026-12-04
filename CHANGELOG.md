@@ -5,6 +5,13 @@ Updates → What's new) and on its GitHub release. Keep them short, one line
 per change, written for the people using Inkleaf. A release needs its
 section here before it can be published (`scripts/check-version.py`).
 
+## 0.22.5
+
+- Writing keeps up with the pen on full pages and through long sessions. The stroke you're writing is now drawn on its own, so a page full of ink and pictures no longer makes every frame slower; and a save writes only what changed (it wrote the whole page again, pictures and all, at every pause in your writing).
+- Page thumbnails are made in the background, a moment after a change, instead of between two words.
+- The zoom box no longer redraws the page after every stroke while it's closed.
+- Pictures are lighter: a camera-sized photo is stored at a size that still prints sharply when you insert it, and each picture is kept in memory once (not once per part of the app that draws it), the least recently used let go.
+
 ## 0.22.4
 
 - Only the selection tool selects: the pens write wherever they go. Tapping a text box, picture or sticky note, holding the pen still on writing, or right-clicking no longer selects it.

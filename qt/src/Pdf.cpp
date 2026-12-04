@@ -245,10 +245,10 @@ struct PdfRenderQueue::Impl {
           img = f->render(a.page, full, clip);
         }
       }
-      QObject* r = a.receiver.data();
-      if (!r) continue;
+      // (Through the app, which outlives this thread's work: the receiver may
+      // be going just now, on its own thread.)
       QMetaObject::invokeMethod(
-          r, [receiver = a.receiver, done = std::move(a.done), img = std::move(img)] {
+          qApp, [receiver = a.receiver, done = std::move(a.done), img = std::move(img)] {
             if (receiver) done(img, true);
           },
           Qt::QueuedConnection);
@@ -279,7 +279,7 @@ void PdfRenderQueue::request(const QString& key, Priority priority, const QStrin
   if (path.isEmpty()) {
     // (Nothing to draw from: said at once.)
     QPointer<QObject> r(receiver);
-    QMetaObject::invokeMethod(receiver, [r, done = std::move(done)] { if (r) done(QImage(), true); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(qApp, [r, done = std::move(done)] { if (r) done(QImage(), true); }, Qt::QueuedConnection);
     return;
   }
   std::vector<Impl::Ask> dropped;
@@ -298,7 +298,7 @@ void PdfRenderQueue::request(const QString& key, Priority priority, const QStrin
   }
   d->wake.notify_one();
   for (Impl::Ask& a : dropped)
-    if (a.receiver) QMetaObject::invokeMethod(a.receiver, [receiver = a.receiver, done = std::move(a.done)] { if (receiver) done(QImage(), false); }, Qt::QueuedConnection);
+    QMetaObject::invokeMethod(qApp, [receiver = a.receiver, done = std::move(a.done)] { if (receiver) done(QImage(), false); }, Qt::QueuedConnection);
 }
 
 int PdfRenderQueue::waiting(Priority priority) const {

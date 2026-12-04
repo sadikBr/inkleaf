@@ -24,6 +24,9 @@ public:
   void setRegion(const QRectF& r);
   void paint(QPainter* painter) override;
 
+protected:
+  void itemChange(ItemChange change, const ItemChangeData& value) override;
+
 signals:
   void changed();
 

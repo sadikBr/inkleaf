@@ -325,6 +325,7 @@ Els& EditorCore::load(int i) {
     Els els;
     for (El& e : fromStored(native("elements", {{"pageId", p.meta["id"].toString()}}).toArray())) els.push_back(makeEl(std::move(e)));
     p.elements = std::move(els);
+    p.stored = *p.elements;
   }
   return *p.elements;
 }
@@ -342,8 +343,11 @@ void EditorCore::activate(int i) {
 void EditorCore::forgetAll() {
   finishTextEdit();
   m_selection.clear();
-  for (PageState& p : pages)
+  for (PageState& p : pages) {
     if (!p.dirty) p.elements.reset();
+    // (The store may have changed under them.)
+    p.stored.reset();
+  }
   m_undo.clear();
   m_redo.clear();
   ++rev;
@@ -450,6 +454,7 @@ void EditorCore::forgetPage(int i) {
   for (auto* steps : {&m_undo, &m_redo})
     steps->erase(std::remove_if(steps->begin(), steps->end(), [&](const Step& st) { return st.outside < 0 && (st.page == i || st.pageId == pages[size_t(i)].meta["id"].toString()); }), steps->end());
   pages[size_t(i)].elements.reset();
+  pages[size_t(i)].stored.reset();
   pages[size_t(i)].dirty = false;
   if (i == active) load(i);
   ++rev;
@@ -541,6 +546,38 @@ std::vector<int> EditorCore::takeDirty() {
     }
   }
   return out;
+}
+
+EditorCore::StoreChanges EditorCore::changesToStore(int i) {
+  StoreChanges out;
+  if (i < 0 || i >= int(pages.size())) return out;
+  const Els& els = load(i);
+  const PageState& st = pages[size_t(i)];
+  if (!st.stored) {
+    out.whole = true;
+    out.upsert = els;
+    return out;
+  }
+  QHash<QString, const El*> was;
+  was.reserve(qsizetype(st.stored->size()));
+  for (const ElPtr& e : *st.stored) was.insert(e->id, e.get());
+  for (const ElPtr& e : els) {
+    const auto it = was.constFind(e->id);
+    if (it != was.constEnd()) {
+      // (The text box being typed in is the one element that changes in place.)
+      const bool same = *it == e.get() && e != m_editing;
+      was.erase(it);
+      if (same) continue;
+    }
+    out.upsert.push_back(e);
+  }
+  for (auto it = was.constBegin(); it != was.constEnd(); ++it) out.remove << it.key();
+  return out;
+}
+
+void EditorCore::markStored(int i) {
+  if (i < 0 || i >= int(pages.size()) || !pages[size_t(i)].elements) return;
+  pages[size_t(i)].stored = *pages[size_t(i)].elements;
 }
 
 void EditorCore::markDirty(int i) {
@@ -1660,14 +1697,14 @@ QVariantMap EditorCore::selectionInfo() {
     QVariantList crop{0.0, 0.0, 1.0, 1.0};
     const QJsonArray c = im.extra.value("crop").toArray();
     if (c.size() == 4) crop = c.toVariantList();
-    const QImage* pic = draw::imageFor(im.src);
+    const QImage pic = draw::imageFor(im.src);
     // (The picture's own box, inside its frame.)
     const PicBox pb = pictureIn(im);
     out["image"] = QVariantMap{{"id", im.id}, {"x", pb.x}, {"y", pb.y}, {"w", pb.w}, {"h", pb.h}, {"rotation", im.rot()},
                                {"crop", crop}, {"mask", im.extra.value("mask").toString("rect")},
                                {"frame", im.extra.value("frame").toString()}, {"frameColor", im.extra.value("frameColor").toString(draw::frameDefaultColor(im.extra.value("frame").toString()))},
                                {"frameWidth", im.extra.value("frameWidth").toDouble(3)},
-                               {"naturalW", pic ? pic->width() : 0}, {"naturalH", pic ? pic->height() : 0}};
+                               {"naturalW", pic.width()}, {"naturalH", pic.height()}};
   }
   // A link (the same one on everything selected), or "mixed" when some differ.
   {

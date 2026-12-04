@@ -79,8 +79,6 @@ Rectangle {
             InkCanvas {
                 id: view
                 anchors.fill: parent
-                layer.enabled: true
-                layer.samples: 4
                 notebookId: root.notebookId
                 readOnly: root.same
                 tool: root.prefs.store.tool

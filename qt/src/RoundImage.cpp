@@ -8,7 +8,9 @@ namespace {
 /// Decoded pictures by source, so scrolling and re-showing the library
 /// doesn't decode them again.
 QCache<size_t, QImage>& cache() {
-  static QCache<size_t, QImage> c(64 * 1024);  // cost in KB of pixels
+  // (A page's thumbnail is a new picture after every change to it: the old
+  // ones are only let go as this fills, so it isn't large.)
+  static QCache<size_t, QImage> c(24 * 1024);  // cost in KB of pixels
   return c;
 }
 

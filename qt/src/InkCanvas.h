@@ -360,6 +360,9 @@ public:
   Q_INVOKABLE void reloadPages(bool elementsToo = false);
   /// Saves pending changes now (before leaving the notebook).
   Q_INVOKABLE void flush();
+  /// The page thumbnails still to be made (they're made in the background, a
+  /// moment after a save): made now, before leaving for the library.
+  Q_INVOKABLE void finishPictures();
   QPointF laserDot() const { return m_laserDot; }
   qreal laserColorAlpha() const;
   qreal laserCoreAlpha() const;
@@ -428,8 +431,14 @@ signals:
   void cellEditRequested(const QVariantMap& cell);
   void writingChanged();
 
+public:
+  /// The scene's nodes, for the canvas's two layers (called by them, on the
+  /// frame's thread while this one waits): the pages, and what's over them
+  /// (the stroke being written, the overlay).
+  QSGNode* updatePagesNode(QSGNode* old);
+  QSGNode* updateLiveNode(QSGNode* old);
+
 protected:
-  QSGNode* updatePaintNode(QSGNode* old, UpdatePaintNodeData*) override;
   void updatePolish() override;
   void geometryChange(const QRectF& newGeometry, const QRectF& oldGeometry) override;
   void itemChange(ItemChange change, const ItemChangeData& value) override;
@@ -467,6 +476,8 @@ private:
     QString paper = "#fffdf7";
     float top = 0;  // layout: page origin y (page units)
     bool synced = false;
+    /// The elements its items were built from (while it isn't the page being worked on).
+    std::optional<ed::Els> syncedEls;
     quint64 version = 1;  // bumped when its items change
     std::vector<std::shared_ptr<Item>> items;  // in z order
     std::unordered_map<QString, std::shared_ptr<Item>> byId;
@@ -711,6 +722,17 @@ private:
   void askBackground(int i, double scale, QRectF region, bool detail);
   /// …and the drawn PDF page put in (over the paper) when it's back.
   void putBackground(const QString& id, double scale, QRectF region, bool detail, const QImage& bg, bool tried);
+  /// Pages whose thumbnail is out of date (by id), and those being drawn on
+  /// the thumbnails' thread.
+  QSet<QString> m_thumbStale, m_thumbMaking;
+  QTimer m_thumbSoon;
+  void thumbnailSoon(const QString& pageId);
+  void makeStaleThumbnails();
+  /// Page `i`'s thumbnail, drawn on the thumbnails' thread (`pdf`: its PDF page, drawn already).
+  void thumbnailLater(int i, const QImage* pdf = nullptr);
+  void thumbnailMade(const QString& id, const QString& url);
+  /// Makes the out-of-date thumbnails here and now; false if there were none.
+  bool makePicturesNow();
   /// PDF pages' thumbnails being drawn (by page id), and those drawn, waiting
   /// to be made into thumbnails (when you're not writing).
   QSet<QString> m_thumbPending;
@@ -718,7 +740,7 @@ private:
   QSet<QString> m_thumbFailed;
   void askThumbnail(int i);
   /// The last press on the page (thumbnails wait until a moment after).
-  double m_lastInputMs = -1e9, m_lastDragMs = -1e9;
+  double m_lastInputMs = -1e9, m_lastDragMs = -1e9, m_beatMs = 0;
   /// When the pen went down for a hold (a point, a word selected), and whether
   /// a late timer was looked at again (see holdLate).
   double m_holdStartMs = 0;
@@ -765,4 +787,15 @@ private:
   bool m_rebuildAll = true;
   std::vector<std::shared_ptr<Item>> m_graveyard;  // items whose nodes go next frame
   QSGTexture* m_overlayTex = nullptr;
+  /// The overlay as its node last showed it.
+  qint64 m_overlayShownKey = -1;
+  QRectF m_overlayShownRect;
+  /// The pages (their own layer, drawn again only when they change) and, over
+  /// them, the stroke being written and the overlay (drawn every frame while
+  /// the pen moves).
+  QQuickItem* m_pagesItem = nullptr;
+  QQuickItem* m_liveItem = nullptr;
+  void makeLayers();
+  /// Has what the canvas shows drawn again (in place of update()).
+  void repaint();
 };

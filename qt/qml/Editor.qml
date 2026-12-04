@@ -320,7 +320,7 @@ Rectangle {
                     // on narrow windows the tools move right instead of covering them.
                     Layout.minimumWidth: implicitWidth - (titleBtn.visible ? titleBtn.implicitWidth - titleBtn.Layout.minimumWidth : 0)
                     spacing: 2
-                    IconButton { iconName: "back"; tip: "Library"; implicitWidth: 36; implicitHeight: 36; onClicked: { canvas.finishEdit(); canvas.flush(); if (sidePane.item) { sidePane.item.canvas.finishEdit(); sidePane.item.canvas.flush() } root.back() } }
+                    IconButton { iconName: "back"; tip: "Library"; implicitWidth: 36; implicitHeight: 36; onClicked: { canvas.finishEdit(); canvas.flush(); canvas.finishPictures(); if (sidePane.item) { sidePane.item.canvas.finishEdit(); sidePane.item.canvas.flush(); sidePane.item.canvas.finishPictures() } root.back() } }
                     IconButton { iconName: "sidebar"; tip: "Pages sidebar"; implicitWidth: 36; implicitHeight: 36; iconColor: Theme.muted; onClicked: root.toggleSidebar() }
                     IconButton { visible: !Theme.phone && !root.barFolded; iconName: "split"; tip: root.split ? "Close the side view" : "Side by side: another page or notebook beside this one"; active: root.split; implicitWidth: 36; implicitHeight: 36; iconColor: root.split ? Theme.accentContrast : Theme.muted; onClicked: root.toggleSplit() }
                     AbstractButton {
@@ -725,9 +725,6 @@ Rectangle {
                 InkCanvas {
                     id: canvas
                     anchors.fill: parent
-                    // Smooth ink edges: the canvas is drawn 4× multisampled.
-                    layer.enabled: true
-                    layer.samples: 4
                     notebookId: root.notebookId
                     tool: prefs.store.tool
                     penStyle: prefs.store.penStyle

@@ -1,5 +1,6 @@
 #include "ZoomBoxView.h"
 
+#include <QElapsedTimer>
 #include <QPainter>
 #include <QQuickWindow>
 
@@ -19,7 +20,9 @@ void ZoomBoxView::setCanvas(InkCanvas* c) {
   if (c) {
     connect(c, &InkCanvas::historyChanged, this, &ZoomBoxView::stale);
     connect(c, &InkCanvas::pagesChanged, this, &ZoomBoxView::stale);
-    connect(c, &InkCanvas::liveInkChanged, this, [this] { update(); });
+    connect(c, &InkCanvas::liveInkChanged, this, [this] {
+      if (isVisible()) update();
+    });
   }
   stale();
   emit changed();
@@ -28,26 +31,49 @@ void ZoomBoxView::setCanvas(InkCanvas* c) {
 void ZoomBoxView::setPage(int p) {
   if (p == m_page) return;
   m_page = p;
-  update();
+  if (isVisible()) update();
   emit changed();
 }
 
 void ZoomBoxView::setRegion(const QRectF& r) {
   if (r == m_region) return;
   m_region = r;
-  update();
+  if (isVisible()) update();
   emit changed();
 }
 
 void ZoomBoxView::stale() {
   m_baseVersion = 0;
   m_basePage = -1;
-  update();
+  // Only while it shows: closed, it would still draw the page again after
+  // every stroke (on the frame's own thread, holding up the ink).
+  if (isVisible()) update();
+}
+
+void ZoomBoxView::itemChange(ItemChange change, const ItemChangeData& value) {
+  QQuickPaintedItem::itemChange(change, value);
+  if (change != ItemVisibleHasChanged) return;
+  if (value.boolValue) {
+    stale();
+  } else {
+    m_base = QImage();
+    m_basePage = -1;
+  }
 }
 
 void ZoomBoxView::paint(QPainter* painter) {
+  static const bool trace = qEnvironmentVariableIsSet("INKLEAF_TRACE");
+  QElapsedTimer pt;
+  pt.start();
+  struct Done {
+    QElapsedTimer& t;
+    bool vis;
+    ~Done() {
+      if (trace) qInfo("zoombox paint %.1f ms (visible %d)", t.nsecsElapsed() / 1e6, int(vis));
+    }
+  } done{pt, isVisible()};
   painter->fillRect(boundingRect(), QColor("#fffdf7"));
-  if (!m_canvas || m_page < 0 || m_region.isEmpty() || width() < 2) return;
+  if (!isVisible() || !m_canvas || m_page < 0 || m_region.isEmpty() || width() < 2) return;
   const double dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
   const double scale = width() / m_region.width() * dpr;
   const quint64 version = m_canvas->pageVersion(m_page);

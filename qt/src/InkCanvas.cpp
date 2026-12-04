@@ -1,4 +1,6 @@
 #include "draw/Elements.h"
+#include <QPointer>
+#include <QThreadPool>
 #include "draw/Strokes.h"
 #include "InkCanvas.h"
 #include <QGuiApplication>
@@ -111,7 +113,7 @@ double bucket(double s) { return std::clamp(std::pow(2.0, std::ceil(std::log2(st
 // --- setup ------------------------------------------------------------------------
 
 InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
-  setFlag(ItemHasContents);
+  makeLayers();
   setAcceptedMouseButtons(Qt::AllButtons);
   setAcceptTouchEvents(true);
   setAcceptHoverEvents(true);
@@ -119,7 +121,7 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
   m_widths = {{"pen", 3}, {"brush", 5}, {"highlighter", 18}, {"eraser", 14}, {"shape", 3}, {"text", 20}, {"sticky", 18}};
   updateCursor();
   // A new desk colour (dark mode) repaints the strips around the pages.
-  connect(this, &InkCanvas::settingsChanged, this, [this] { update(); });
+  connect(this, &InkCanvas::settingsChanged, this, [this] { repaint(); });
   m_saveTimer.setSingleShot(true);
   m_saveTimer.setInterval(600);
   connect(&m_saveTimer, &QTimer::timeout, this, &InkCanvas::flush);
@@ -154,6 +156,21 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
   connect(&m_prefetch, &QTimer::timeout, this, [this] {
     if (prefetchStep()) m_prefetch.start(15);
   });
+  // (INKLEAF_TRACE: every time this thread, the one the pen is read on, was held up.)
+  if (qEnvironmentVariableIsSet("INKLEAF_TRACE")) {
+    auto* beat = new QTimer(this);
+    beat->setTimerType(Qt::PreciseTimer);
+    beat->setInterval(4);
+    connect(beat, &QTimer::timeout, this, [this] {
+      const double now = nowMs();
+      if (m_beatMs > 0 && now - m_beatMs > 30) qInfo("stall %.0f ms%s", now - m_beatMs, m_g.kind != Gesture::None ? " (pen down)" : "");
+      m_beatMs = now;
+    });
+    beat->start();
+  }
+  m_thumbSoon.setSingleShot(true);
+  m_thumbSoon.setInterval(1500);
+  connect(&m_thumbSoon, &QTimer::timeout, this, &InkCanvas::makeStaleThumbnails);
   // (Before anything that shows them hears of it.)
   connect(this, &InkCanvas::pagesChanged, this, [this] { m_pagesCached = false; });
   m_thumbFill.setSingleShot(true);
@@ -168,14 +185,11 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
       QElapsedTimer made;
       made.start();
       int n = 0;
+      // (Their ink and the JPEG on the thumbnails' thread; only the paper here.)
       for (auto it = m_thumbReady.begin(); it != m_thumbReady.end() && made.elapsed() < 16;) {
         const int at = pageIndexOf(it.key());
-        if (at >= 0) storeThumbnail(at, &it.value()), ++n;
+        if (at >= 0) thumbnailLater(at, &it.value()), ++n;
         it = m_thumbReady.erase(it);
-      }
-      if (n) {
-        ++m_thumbRev;
-        emit thumbsChanged();
       }
       return m_thumbFill.start(40);
     }
@@ -202,22 +216,21 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
         if (!m_thumbPending.contains(p.id) && !m_thumbReady.contains(p.id) && !m_thumbFailed.contains(p.id) && PdfRenderQueue::instance().waiting(PdfRenderQueue::Thumbnail) < 6) askThumbnail(i);
         continue;
       }
-      storeThumbnail(i);
+      // The rest: drawn on the thumbnails' thread, a few at a time.
+      if (m_thumbMaking.contains(p.id)) continue;
+      if (m_thumbMaking.size() >= 3) break;
+      thumbnailLater(i);
       ++done;
       ++drawn;
-      if (spent.elapsed() > 24) break;
+      if (spent.elapsed() > 12) break;
     }
-    if (drawn) {
-      ++m_thumbRev;
-      emit thumbsChanged();
-    }
-    if (done < int(order.size()) && drawn) m_thumbFill.start(40);
+    if (drawn || !m_thumbMaking.isEmpty()) m_thumbFill.start(120);
   });
   m_settle.setSingleShot(true);
   m_settle.setInterval(160);
   connect(&m_settle, &QTimer::timeout, this, [this] {
     renderPictures();
-    update();
+    repaint();
   });
   // What a scratch-out took fades away (about a third of a second).
   m_fadeTick.setInterval(16);
@@ -231,7 +244,7 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
       m_ed->setFade(level);
     }
     afterCore();
-    update();
+    repaint();
   });
   m_pendingMoveTimer.setSingleShot(true);
   m_pendingMoveTimer.setTimerType(Qt::PreciseTimer);
@@ -304,7 +317,52 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
   });
 }
 
-InkCanvas::~InkCanvas() { flush(); }
+namespace {
+
+/// One of the canvas's two layers: its nodes are the canvas's.
+class CanvasLayer : public QQuickItem {
+public:
+  CanvasLayer(InkCanvas* canvas, bool live) : QQuickItem(canvas), m_canvas(canvas), m_live(live) { setFlag(ItemHasContents); }
+
+protected:
+  QSGNode* updatePaintNode(QSGNode* old, UpdatePaintNodeData*) override { return m_live ? m_canvas->updateLiveNode(old) : m_canvas->updatePagesNode(old); }
+
+private:
+  InkCanvas* m_canvas;
+  bool m_live;
+};
+
+}  // namespace
+
+void InkCanvas::makeLayers() {
+  m_pagesItem = new CanvasLayer(this, false);
+  m_liveItem = new CanvasLayer(this, true);
+  for (QQuickItem* it : {m_pagesItem, m_liveItem}) {
+    it->setSize(size());
+    // Smooth ink edges: each is drawn 4× multisampled.
+    if (QObject* layer = it->property("layer").value<QObject*>()) {
+      layer->setProperty("samples", 4);
+      layer->setProperty("enabled", true);
+    }
+  }
+  const auto fit = [this] {
+    m_pagesItem->setSize(size());
+    m_liveItem->setSize(size());
+  };
+  connect(this, &QQuickItem::widthChanged, this, fit);
+  connect(this, &QQuickItem::heightChanged, this, fit);
+}
+
+void InkCanvas::repaint() {
+  // (The pages' nodes change only when the pages do: their layer keeps its picture otherwise.)
+  if (m_pagesItem) m_pagesItem->update();
+  if (m_liveItem) m_liveItem->update();
+}
+
+InkCanvas::~InkCanvas() {
+  flush();
+  if (makePicturesNow()) emit InkleafCore::instance()->libraryChanged();
+}
 
 void InkCanvas::itemChange(ItemChange change, const ItemChangeData& value) {
   if (change == ItemSceneChange) {
@@ -343,6 +401,15 @@ void InkCanvas::pushToolState() {
 
 void InkCanvas::afterCore() {
   if (!m_ed) return;
+  static const bool traceCore = qEnvironmentVariableIsSet("INKLEAF_TRACE");
+  QElapsedTimer coreTimer;
+  coreTimer.start();
+  struct CoreDone {
+    QElapsedTimer& t;
+    ~CoreDone() {
+      if (traceCore && t.nsecsElapsed() > 4e6) qInfo("afterCore %.1f ms", t.nsecsElapsed() / 1e6);
+    }
+  } coreDone{coreTimer};
   ed::EditorCore& c = *m_ed;
   if (double(c.rev) != m_coreRev) {
     m_coreRev = double(c.rev);
@@ -436,6 +503,14 @@ void InkCanvas::syncPage(int i) {
   std::vector<Want> want;
   std::unordered_map<QString, std::shared_ptr<Item>> fresh;
   const ed::Els& els = m_ed->load(i);
+  // A page not being worked on whose elements are the very same ones as when
+  // its items were last built: nothing to do. (Every stroke asks this of each
+  // loaded page; looking each element up again took longer the more pages
+  // and ink the notebook had.)
+  const bool resting = i != m_ed->active;
+  if (resting && pg.synced && pg.syncedEls && *pg.syncedEls == els) return;
+  if (resting) pg.syncedEls = els;
+  else pg.syncedEls.reset();
   want.reserve(els.size());
   int fetched = 0;
   for (const ed::ElPtr& el : els) {
@@ -515,6 +590,8 @@ void InkCanvas::syncPage(int i) {
 void InkCanvas::setNotebookId(const QString& id) {
   if (id == m_notebookId) return;
   flush();
+  finishPictures();
+  m_thumbStale.clear();
   m_notebookId = id;
   // Another notebook: none of this one's history.
   if (m_ed) m_ed->forgetAll();
@@ -687,65 +764,98 @@ QVariantMap InkCanvas::daftar(const QString& fn, const QVariantList& args) {
   return r;
 }
 
+namespace {
+
+/// A JSON string (quoted, escaped).
+QByteArray jsonString(const QString& v) { return QJsonDocument(QJsonArray{v}).toJson(QJsonDocument::Compact).mid(1).chopped(1); }
+
+/// One element as the store keeps it, added to `out`: { id, kind, z, data:
+/// element }, a stroke's points written short.
+void appendStored(QByteArray& out, const ed::El& e) {
+  auto num = [&](double v, int decimals) {
+    // Short decimals, like the web app's stored points.
+    QByteArray t = QByteArray::number(double(float(v)), 'f', decimals);
+    if (t.contains('.')) {
+      while (t.endsWith('0')) t.chop(1);
+      if (t.endsWith('.')) t.chop(1);
+    }
+    if (t == "-0") t = "0";
+    out += t;
+  };
+  const bool stroke = e.kind == ed::Kind::Stroke;
+  const QJsonObject el = e.toJson(false);
+  out += "{\"id\":" + QJsonDocument(QJsonArray{el["id"]}).toJson(QJsonDocument::Compact).mid(1).chopped(1);
+  out += ",\"kind\":" + QJsonDocument(QJsonArray{el["kind"]}).toJson(QJsonDocument::Compact).mid(1).chopped(1);
+  out += ",\"z\":" + QByteArray::number(el["z"].toDouble());
+  out += ",\"data\":";
+  QByteArray data = QJsonDocument(el).toJson(QJsonDocument::Compact);
+  if (stroke) {
+    data.chop(1);  // the closing brace: the points go in before it
+    out += data;
+    out += data.endsWith('{') ? "\"points\":[" : ",\"points\":[";
+    for (size_t q = 0; q < e.points.size(); ++q) {
+      if (q) out += ',';
+      out += '[';
+      num(e.points[q][0], 2);
+      out += ',';
+      num(e.points[q][1], 2);
+      out += ',';
+      num(e.points[q][2], 3);
+      out += ']';
+    }
+    out += "]}";
+  } else {
+    out += data;
+  }
+  out += '}';
+}
+
+}  // namespace
+
 void InkCanvas::flush() {
   m_saveTimer.stop();
   if (!m_ed) return;
   const std::vector<int> dirty = m_ed->takeDirty();
   if (dirty.empty()) return;
+  static const bool trace = qEnvironmentVariableIsSet("INKLEAF_TRACE");
+  QElapsedTimer saveTimer;
+  saveTimer.start();
+  qint64 wrote = 0;
+  int changedEls = 0;
   for (const int i : dirty) {
     if (i < 0 || i >= int(m_pages.size())) continue;
-    // The stored form, written here: [{ id, kind, z, data: element }] with
-    // each stroke's points written short.
-    const ed::Els& els = m_ed->load(i);
+    // Only what changed since the page was read or last saved. (Writing
+    // everything each time, a page full of ink and pictures made every pause
+    // in writing a wait.)
+    const ed::EditorCore::StoreChanges ch = m_ed->changesToStore(i);
+    const bool nothing = ch.empty();
     QByteArray out;
     out.reserve(4096);
-    out += "{\"pageId\":";
-    out += QJsonDocument(QJsonArray{m_pages[i].id}).toJson(QJsonDocument::Compact).mid(1).chopped(1);
-    out += ",\"elements\":[";
+    out += "{\"pageId\":" + jsonString(m_pages[i].id);
+    out += ch.whole ? ",\"elements\":[" : ",\"upsert\":[";
     bool first = true;
-    auto num = [&](double v, int decimals) {
-      // Short decimals, like the web app's stored points.
-      QByteArray t = QByteArray::number(double(float(v)), 'f', decimals);
-      if (t.contains('.')) {
-        while (t.endsWith('0')) t.chop(1);
-        if (t.endsWith('.')) t.chop(1);
-      }
-      if (t == "-0") t = "0";
-      out += t;
-    };
-    for (const ed::ElPtr& e : els) {
-      const bool stroke = e->kind == ed::Kind::Stroke;
-      const QJsonObject el = e->toJson(false);
+    for (const ed::ElPtr& e : ch.upsert) {
       if (!first) out += ',';
       first = false;
-      out += "{\"id\":" + QJsonDocument(QJsonArray{el["id"]}).toJson(QJsonDocument::Compact).mid(1).chopped(1);
-      out += ",\"kind\":" + QJsonDocument(QJsonArray{el["kind"]}).toJson(QJsonDocument::Compact).mid(1).chopped(1);
-      out += ",\"z\":" + QByteArray::number(el["z"].toDouble());
-      out += ",\"data\":";
-      QByteArray data = QJsonDocument(el).toJson(QJsonDocument::Compact);
-      if (stroke) {
-        data.chop(1);  // the closing brace: the points go in before it
-        out += data;
-        out += data.endsWith('{') ? "\"points\":[" : ",\"points\":[";
-        for (size_t q = 0; q < e->points.size(); ++q) {
-          if (q) out += ',';
-          out += '[';
-          num(e->points[q][0], 2);
-          out += ',';
-          num(e->points[q][1], 2);
-          out += ',';
-          num(e->points[q][2], 3);
-          out += ']';
-        }
-        out += "]}";
-      } else {
-        out += data;
-      }
-      out += '}';
+      appendStored(out, *e);
     }
-    out += "]}";
+    out += ']';
+    if (!ch.whole) {
+      out += ",\"remove\":[";
+      for (qsizetype k = 0; k < ch.remove.size(); ++k) {
+        if (k) out += ',';
+        out += jsonString(ch.remove[k]);
+      }
+      out += ']';
+    }
+    out += '}';
+    const QString cmd = ch.whole ? QStringLiteral("saveElements") : QStringLiteral("saveElementsDelta");
+    changedEls += int(ch.upsert.size()) + int(ch.remove.size());
     QString err;
-    InkleafCore::instance()->callRaw("saveElements", out, &err);
+    if (!nothing) {
+      wrote += out.size();
+      InkleafCore::instance()->callRaw(cmd, out, &err);
+    }
     if (!err.isEmpty()) {
       // Kept, and tried again in a few seconds (said once, not every try).
       m_ed->markDirty(i);
@@ -754,16 +864,16 @@ void InkCanvas::flush() {
       QTimer::singleShot(5000, this, [this] { if (m_saveFailing) flush(); });
       continue;
     }
+    m_ed->markStored(i);
     if (m_saveFailing) {
       m_saveFailing = false;
       emit message(QStringLiteral("Saved"), false);
     }
-    // A new page picture for the library and the sidebar.
-    storeThumbnail(i);
+    // A new page picture for the library and the sidebar: made in the
+    // background, a moment later (not here, between two words).
+    if (!nothing) thumbnailSoon(m_pages[i].id);
   }
-  // (Only the pictures changed: the pages list stays, so the sidebar isn't rebuilt each save.)
-  ++m_thumbRev;
-  emit thumbsChanged();
+  if (trace) qInfo("save %.1f ms (%d elements, %.0f KB)", saveTimer.nsecsElapsed() / 1e6, changedEls, wrote / 1e3);
 }
 
 void InkCanvas::askThumbnail(int i) {
@@ -786,6 +896,130 @@ void InkCanvas::askThumbnail(int i) {
                                        if (!bg.isNull()) m_thumbReady.insert(id, bg);
                                        if (!m_thumbFill.isActive()) m_thumbFill.start(40);
                                      });
+}
+
+namespace {
+
+/// The one thread page thumbnails are drawn on (one, so its drawing caches are kept).
+QThreadPool& thumbnailPool() {
+  static QThreadPool* pool = [] {
+    auto* p = new QThreadPool(qApp);
+    p->setMaxThreadCount(1);
+    p->setExpiryTimeout(-1);
+    // (Not left drawing while the app's statics go.)
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, p, [p] { p->clear(); p->waitForDone(3000); });
+    return p;
+  }();
+  return *pool;
+}
+
+/// A page's thumbnail: its elements over its paper (`base`, made `size` big first), as a JPEG data URL.
+QString drawThumbnail(QImage base, QSize size, double scale, const ed::Els& els) {
+  if (base.size() != size) base = base.scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+  Canvas c(size.width(), size.height());
+  c.drawImage(base, 0, 0, size.width(), size.height());
+  c.scale(scale, scale);
+  for (const ed::ElPtr& e : els) draw::drawElement(c, e->toJson());
+  QByteArray bytes;
+  QBuffer buf(&bytes);
+  buf.open(QIODevice::WriteOnly);
+  c.image().save(&buf, "JPEG", 85);
+  return QString::fromLatin1(kThumbPrefix) + QString::fromLatin1(bytes.toBase64());
+}
+
+}  // namespace
+
+void InkCanvas::thumbnailSoon(const QString& pageId) {
+  m_thumbStale.insert(pageId);
+  if (!m_thumbSoon.isActive()) m_thumbSoon.start();
+}
+
+void InkCanvas::makeStaleThumbnails() {
+  const QSet<QString> stale = m_thumbStale;
+  for (const QString& id : stale) {
+    // (One being drawn already: again when it's back, if still out of date.)
+    if (m_thumbMaking.contains(id)) continue;
+    m_thumbStale.remove(id);
+    const int at = pageIndexOf(id);
+    if (at >= 0) thumbnailLater(at);
+  }
+}
+
+void InkCanvas::thumbnailLater(int i, const QImage* pdf) {
+  if (i < 0 || i >= int(m_pages.size()) || !m_ed) return;
+  Page& p = m_pages[size_t(i)];
+  const bool cover = p.tmpl.startsWith("cover");
+  const double s = (cover ? 420.0 : 300.0) / p.w;
+  const QSize size(int(std::ceil(p.w * s)), int(std::ceil(p.h * s)));
+  // Its paper, here (papers are drawn on this thread); the rest on the thumbnails' thread.
+  QImage base;
+  if (pdf) {
+    base = draw::paperImage(p.tmpl, p.paper, p.w, p.h, s, {});
+    QPainter painter(&base);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.drawImage(QRectF(0, 0, base.width(), base.height()), *pdf);
+  } else if (p.hasPdf()) {
+    // The page as it's shown (its PDF already drawn), made small there. Not drawn yet: asked for.
+    if (p.paperImg.isNull() || p.paperScale <= 0) return askThumbnail(i);
+    base = p.paperImg;
+  } else {
+    base = draw::paperImage(p.tmpl, p.paper, p.w, p.h, s, {});
+  }
+  const QString id = p.id;
+  // (Elements are never changed in place, so they're safe to draw from there:
+  // all but the text box being typed in, which goes as a copy.)
+  ed::Els els = m_ed->load(i);
+  if (const ed::ElPtr& typing = m_ed->editing())
+    for (ed::ElPtr& e : els)
+      if (e == typing) e = std::make_shared<ed::El>(*e);
+  m_thumbMaking.insert(id);
+  QPointer<InkCanvas> self(this);
+  thumbnailPool().start([self, id, base, size, s, els] {
+    const QString url = drawThumbnail(base, size, s, els);
+    QMetaObject::invokeMethod(qApp, [self, id, url] {
+      if (self) self->thumbnailMade(id, url);
+    }, Qt::QueuedConnection);
+  });
+}
+
+void InkCanvas::thumbnailMade(const QString& id, const QString& url) {
+  m_thumbMaking.remove(id);
+  const int at = pageIndexOf(id);
+  if (at >= 0) {
+    QString err;
+    InkleafCore::instance()->callJson("setPageThumbnail", {{"pageId", id}, {"thumbnail", url}}, &err);
+    if (err.isEmpty()) {
+      rememberThumb(id, url);
+      m_pages[size_t(at)].meta["thumbnail"] = url.left(kThumbBrief);
+      ++m_thumbRev;
+      emit thumbsChanged();
+    }
+  }
+  // Changed again while it was drawn: once more, in a moment.
+  if (!m_thumbStale.isEmpty() && !m_thumbSoon.isActive()) m_thumbSoon.start();
+}
+
+bool InkCanvas::makePicturesNow() {
+  if (m_thumbStale.isEmpty()) return false;
+  const QSet<QString> stale = m_thumbStale;
+  m_thumbStale.clear();
+  m_thumbSoon.stop();
+  bool any = false;
+  for (const QString& id : stale) {
+    const int at = pageIndexOf(id);
+    if (at < 0) continue;
+    storeThumbnail(at);
+    any = true;
+  }
+  return any;
+}
+
+void InkCanvas::finishPictures() {
+  // Leaving (the library shows them next): those still to make, made now.
+  if (!makePicturesNow()) return;
+  ++m_thumbRev;
+  emit thumbsChanged();
+  emit InkleafCore::instance()->libraryChanged();
 }
 
 void InkCanvas::storeThumbnail(int i, const QImage* pdf) {
@@ -2250,7 +2484,8 @@ void InkCanvas::insertImage(const QString& fileUrl) {
   if (fmt == "jpeg" || fmt == "jpg") mime = "image/jpeg";
   else if (fmt == "gif") mime = "image/gif";
   else if (fmt == "webp") mime = "image/webp";
-  const QString src = "data:" + mime + ";base64," + QString::fromLatin1(bytes.toBase64());
+  const QByteArray stored = draw::storablePicture(bytes, img, mime);
+  const QString src = "data:" + mime + ";base64," + QString::fromLatin1(stored.toBase64());
   const int pi = currentPage();
   if (!m_ed) return;
   m_ed->activate(pi);
@@ -2471,7 +2706,7 @@ double InkCanvas::renderScale() const {
 
 void InkCanvas::refresh() {
   polish();
-  update();
+  repaint();
   m_prefetch.start(180);
 }
 
@@ -2526,7 +2761,7 @@ bool InkCanvas::prefetchStep() {
     it->imageDirty = true;
     p.version++;
   }
-  update();
+  repaint();
   return true;
 }
 
@@ -2554,7 +2789,7 @@ void InkCanvas::updatePolish() {
       any = true;
     }
   }
-  if (any) update();
+  if (any) repaint();
   // Missing pictures at once; sharper ones once the zoom settles.
   const qint64 beforePictures = pt.nsecsElapsed();
   renderPictures(m_settle.isActive());
@@ -2613,7 +2848,7 @@ void InkCanvas::updatePolish() {
         m_overlayPage = pi;
       }
     }
-    update();
+    repaint();
   }
 }
 
@@ -2709,7 +2944,7 @@ void InkCanvas::putBackground(const QString& id, double scale, QRectF region, bo
     p.paperScale = scale;
     p.paperDirty = true;
   }
-  update();
+  repaint();
 }
 
 void InkCanvas::renderPictures(bool missingOnly) {
@@ -2808,7 +3043,7 @@ void InkCanvas::renderPictures(bool missingOnly) {
     }
     qInfo("held pictures %d pages, %d items, %d synced, %.0f MB", held, items, synced, bytes / 1e6);
   }
-  update();
+  repaint();
 }
 
 // --- input -------------------------------------------------------------------------------
@@ -2817,6 +3052,15 @@ bool InkCanvas::navigatesOnly(bool stylus) const { return m_penOnly && !stylus &
 
 void InkCanvas::press(QPointF s, float pressure, bool stylus, const QString& toolOverride, bool touch, Qt::KeyboardModifiers mods) {
   if (!m_ed) return;
+  static const bool tracePress = qEnvironmentVariableIsSet("INKLEAF_TRACE");
+  QElapsedTimer pressTimer;
+  pressTimer.start();
+  struct PressDone {
+    QElapsedTimer& t;
+    ~PressDone() {
+      if (tracePress && t.nsecsElapsed() > 3e6) qInfo("press %.1f ms", t.nsecsElapsed() / 1e6);
+    }
+  } pressDone{pressTimer};
   m_lastInputMs = nowMs();
   m_scrollGlide.stop();
   m_g = Gesture();
@@ -2848,7 +3092,7 @@ void InkCanvas::press(QPointF s, float pressure, bool stylus, const QString& too
     m_laserUp = -1;
     m_laserTick.stop();
     emit laserChanged();
-    update();
+    repaint();
     return;
   }
   int pi = pageAt(s);
@@ -3034,6 +3278,15 @@ void InkCanvas::selectAt(QPointF s) {
 }
 
 void InkCanvas::release() {
+  static const bool traceRelease = qEnvironmentVariableIsSet("INKLEAF_TRACE");
+  QElapsedTimer releaseTimer;
+  releaseTimer.start();
+  struct ReleaseDone {
+    QElapsedTimer& t;
+    ~ReleaseDone() {
+      if (traceRelease && t.nsecsElapsed() > 3e6) qInfo("release %.1f ms", t.nsecsElapsed() / 1e6);
+    }
+  } releaseDone{releaseTimer};
   setWriting(false);
   m_holdSelect.stop();
   m_holdPoint.stop();
@@ -3243,7 +3496,7 @@ void InkCanvas::hoverLeaveEvent(QHoverEvent*) {
   setHover(QPointF(-1, -1));
   m_laserDot = QPointF(-1, -1);
   emit laserChanged();
-  update();
+  repaint();
 }
 
 void InkCanvas::wheelEvent(QWheelEvent* e) {
@@ -3383,55 +3636,30 @@ void InkCanvas::trackFingerTap(QTouchEvent* e) {
 
 // --- scene graph --------------------------------------------------------------------------
 
-QSGNode* InkCanvas::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
+// What the canvas shows is two items, each its own (multisampled) layer:
+// the pages as they are, drawn again only when something on them changes,
+// and over them the stroke being written and the overlay, drawn every frame
+// while the pen moves. (As one item, every frame of writing drew all the ink
+// of every page in sight again: the fuller the page, the further the ink
+// fell behind the pen.)
+QSGNode* InkCanvas::updatePagesNode(QSGNode* old) {
   static const bool profile = qEnvironmentVariableIsSet("INKLEAF_PROFILE");
   QElapsedTimer timer;
   if (profile) timer.start();
   QQuickWindow* win = window();
-  // root → content transform → pages; live ink; overlay; eraser ring; laser (screen space).
+  // root → content transform → pages.
   auto* root = old;
-  QSGTransformNode *content, *liveT, *overlayT, *rulerT;
-  QSGGeometryNode *live, *liveGlow, *ring, *laser;
-  QSGClipNode* liveClip;
+  QSGTransformNode* content;
   if (!root) {
     root = new QSGNode;
     content = new QSGTransformNode;
-    liveT = new QSGTransformNode;
-    overlayT = new QSGTransformNode;
-    rulerT = new QSGTransformNode;
-    live = meshNode({}, Qt::black);
-    liveGlow = meshNode({}, Qt::transparent);
-    ring = meshNode({}, QColor(100, 100, 100, 200));
-    laser = meshNode({}, Qt::red);
-    static_cast<QSGFlatColorMaterial*>(laser->material())->setFlag(QSGMaterial::Blending);
-    // The stroke being written is clipped to its page (ink stays on the paper).
-    liveClip = new QSGClipNode;
-    liveClip->setIsRectangular(true);
-    auto* clipGeom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 4);
-    liveClip->setGeometry(clipGeom);
-    liveClip->setFlag(QSGNode::OwnsGeometry);
-    liveT->appendChildNode(liveClip);
-    liveClip->appendChildNode(liveGlow);
-    liveClip->appendChildNode(live);
     root->appendChildNode(content);
-    root->appendChildNode(liveT);
-    root->appendChildNode(overlayT);
-    root->appendChildNode(rulerT);
-    root->appendChildNode(ring);
-    root->appendChildNode(laser);
     m_nodes.clear();
     m_rebuildAll = true;
-    m_overlayTex = nullptr;
+    // (A new scene: the old one's nodes went with it.)
+    for (auto& it : m_graveyard) it->node = nullptr, it->texture = nullptr;
   } else {
     content = static_cast<QSGTransformNode*>(root->firstChild());
-    liveT = static_cast<QSGTransformNode*>(content->nextSibling());
-    overlayT = static_cast<QSGTransformNode*>(liveT->nextSibling());
-    rulerT = static_cast<QSGTransformNode*>(overlayT->nextSibling());
-    ring = static_cast<QSGGeometryNode*>(rulerT->nextSibling());
-    laser = static_cast<QSGGeometryNode*>(ring->nextSibling());
-    liveClip = static_cast<QSGClipNode*>(liveT->firstChild());
-    liveGlow = static_cast<QSGGeometryNode*>(liveClip->firstChild());
-    live = static_cast<QSGGeometryNode*>(liveGlow->nextSibling());
   }
 
   // Nodes of items that went away.
@@ -3449,8 +3677,11 @@ QSGNode* InkCanvas::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
   QMatrix4x4 m;
   m.translate(float(o.x()), float(o.y()));
   m.scale(float(m_zoom));
-  content->setMatrix(m);
-  content->markDirty(QSGNode::DirtyMatrix);
+  // (Only when it has changed: a node marked changed has the layer drawn again.)
+  if (content->matrix() != m) {
+    content->setMatrix(m);
+    content->markDirty(QSGNode::DirtyMatrix);
+  }
 
   if (m_rebuildAll || m_nodes.size() != m_pages.size()) {
     clearChildren(content);
@@ -3592,6 +3823,48 @@ QSGNode* InkCanvas::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
       }
   }
 
+  if (profile) qInfo("scene update %.2f ms", timer.nsecsElapsed() / 1e6);
+  return root;
+}
+
+QSGNode* InkCanvas::updateLiveNode(QSGNode* old) {
+  QQuickWindow* win = window();
+  // root → live ink (clipped to its page); overlay.
+  auto* root = old;
+  QSGTransformNode *liveT, *overlayT;
+  QSGGeometryNode *live, *liveGlow;
+  QSGClipNode* liveClip;
+  if (!root) {
+    root = new QSGNode;
+    liveT = new QSGTransformNode;
+    overlayT = new QSGTransformNode;
+    live = meshNode({}, Qt::black);
+    liveGlow = meshNode({}, Qt::transparent);
+    // The stroke being written is clipped to its page (ink stays on the paper).
+    liveClip = new QSGClipNode;
+    liveClip->setIsRectangular(true);
+    auto* clipGeom = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 4);
+    liveClip->setGeometry(clipGeom);
+    liveClip->setFlag(QSGNode::OwnsGeometry);
+    liveT->appendChildNode(liveClip);
+    liveClip->appendChildNode(liveGlow);
+    liveClip->appendChildNode(live);
+    root->appendChildNode(liveT);
+    root->appendChildNode(overlayT);
+    m_liveChanged = true;
+    m_overlayShownKey = -1;
+  } else {
+    liveT = static_cast<QSGTransformNode*>(root->firstChild());
+    overlayT = static_cast<QSGTransformNode*>(liveT->nextSibling());
+    liveClip = static_cast<QSGClipNode*>(liveT->firstChild());
+    liveGlow = static_cast<QSGGeometryNode*>(liveClip->firstChild());
+    live = static_cast<QSGGeometryNode*>(liveGlow->nextSibling());
+  }
+  const QPointF o = origin();
+  QMatrix4x4 m;
+  m.translate(float(o.x()), float(o.y()));
+  m.scale(float(m_zoom));
+
   // The stroke being written.
   if (m_liveChanged) {
     m_liveChanged = false;
@@ -3609,8 +3882,10 @@ QSGNode* InkCanvas::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     const Page& pg = m_pages[m_g.page];
     QMatrix4x4 lm = m;
     lm.translate((m_maxPageW - pg.w) / 2, pg.top);
-    liveT->setMatrix(lm);
-    liveT->markDirty(QSGNode::DirtyMatrix);
+    if (liveT->matrix() != lm) {
+      liveT->setMatrix(lm);
+      liveT->markDirty(QSGNode::DirtyMatrix);
+    }
     const QRectF clip(0, 0, pg.w, pg.h);
     if (liveClip->clipRect() != clip) {
       liveClip->setClipRect(clip);
@@ -3619,31 +3894,28 @@ QSGNode* InkCanvas::updatePaintNode(QSGNode* old, UpdatePaintNodeData*) {
     }
   }
 
-  // The overlay (selection, lasso, previews), in its page's place.
-  clearChildren(overlayT);
-  if (!m_overlayImg.isNull() && m_overlayPage >= 0 && m_overlayPage < int(m_pages.size())) {
-    const Page& pg = m_pages[m_overlayPage];
-    QMatrix4x4 om = m;
-    om.translate((m_maxPageW - pg.w) / 2, pg.top);
+  // The overlay (selection, lasso, previews), in its page's place: made again
+  // only when it has changed.
+  const bool overlay = !m_overlayImg.isNull() && m_overlayPage >= 0 && m_overlayPage < int(m_pages.size());
+  QMatrix4x4 om = m;
+  if (overlay) om.translate((m_maxPageW - m_pages[m_overlayPage].w) / 2, m_pages[m_overlayPage].top);
+  const qint64 key = overlay ? m_overlayImg.cacheKey() : 0;
+  if (key != m_overlayShownKey || (overlay && m_overlayRect != m_overlayShownRect)) {
+    m_overlayShownKey = key;
+    m_overlayShownRect = m_overlayRect;
+    clearChildren(overlayT);
+    if (overlay) {
+      auto* img = win->createImageNode();
+      img->setOwnsTexture(true);
+      img->setTexture(win->createTextureFromImage(m_overlayImg));
+      img->setRect(m_overlayRect);
+      img->setFiltering(QSGTexture::Linear);
+      overlayT->appendChildNode(img);
+    }
+  }
+  if (overlay && overlayT->matrix() != om) {
     overlayT->setMatrix(om);
     overlayT->markDirty(QSGNode::DirtyMatrix);
-    auto* img = win->createImageNode();
-    img->setOwnsTexture(true);
-    img->setTexture(win->createTextureFromImage(m_overlayImg));
-    img->setRect(m_overlayRect);
-    img->setFiltering(QSGTexture::Linear);
-    overlayT->appendChildNode(img);
   }
-
-  clearChildren(rulerT);  // (instruments are drawn in QML)
-
-  // (The eraser's ring is drawn in QML over the canvas: EraserCursor.)
-  setMesh(ring, {}, Qt::transparent);
-
-  // (The laser is drawn by LaserTrail items over the canvas.)
-  clearChildren(laser);
-  setMesh(laser, {}, Qt::transparent);
-
-  if (profile) qInfo("scene update %.2f ms", timer.nsecsElapsed() / 1e6);
   return root;
 }

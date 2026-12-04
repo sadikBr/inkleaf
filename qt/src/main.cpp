@@ -1,5 +1,8 @@
 // Inkleaf — native Qt app.
 #include <QDebug>
+#ifdef __linux__
+#include <malloc.h>
+#endif
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -29,10 +32,18 @@
 #include "ShadowImage.h"
 
 int main(int argc, char* argv[]) {
+#ifdef __GLIBC__
+  // Large blocks (the scene's vertex buffers, lists of a page's elements)
+  // are made anew a little larger with every stroke: kept out of the heap,
+  // where the holes they leave could never be used again and the app grew
+  // by megabytes an hour of writing. (glibc otherwise raises this threshold
+  // by itself the first time such a block is freed.)
+  mallopt(M_MMAP_THRESHOLD, 96 * 1024);
+#endif
   // No multisampling for the window: it turns off Qt Quick's own smooth
   // edges (rounded corners, circles) and isn't always honoured by the
-  // driver, which left them jagged. The page canvas gets its own
-  // multisampled layer for smooth ink (Editor.qml).
+  // driver, which left them jagged. The page canvas has its own
+  // multisampled layers for smooth ink (InkCanvas).
 
   // Set before the application exists, so the desktop portal is told the
   // app's id once, at start-up.

@@ -169,3 +169,97 @@ TEST("undo", "a page that comes back brings its history with it") {
   CHECK_EQ(c.undo(), -1);
   CHECK_EQ(int(c.load(1).size()), 0);
 }
+
+// --- saving only what changed ---------------------------------------------------------
+
+namespace {
+QStringList ids(const Els& els) {
+  QStringList out;
+  for (const ElPtr& e : els) out << e->id;
+  out.sort();
+  return out;
+}
+}  // namespace
+
+TEST("saving", "a page whose stored state isn't known is written whole") {
+  Core k(1);
+  EditorCore& c = k.c;
+  draw(c, 0, "a");
+  draw(c, 0, "b");
+  const auto ch = c.changesToStore(0);
+  CHECK(ch.whole);
+  CHECK_EQ(ids(ch.upsert), QStringList({"a", "b"}));
+}
+
+TEST("saving", "after that, only what changed is written") {
+  Core k(1);
+  EditorCore& c = k.c;
+  draw(c, 0, "a");
+  draw(c, 0, "b");
+  c.markStored(0);
+  CHECK(c.changesToStore(0).empty());
+  // One more stroke: it alone.
+  draw(c, 0, "c");
+  auto ch = c.changesToStore(0);
+  CHECK(!ch.whole);
+  CHECK_EQ(ids(ch.upsert), QStringList({"c"}));
+  CHECK(ch.remove.isEmpty());
+  c.markStored(0);
+  // Undone: it goes; done again: it's back (the same stroke).
+  c.undo();
+  ch = c.changesToStore(0);
+  CHECK(ch.upsert.empty());
+  CHECK_EQ(ch.remove, QStringList({"c"}));
+  c.markStored(0);
+  c.redo();
+  ch = c.changesToStore(0);
+  CHECK_EQ(ids(ch.upsert), QStringList({"c"}));
+  c.markStored(0);
+  // Everything moved: everything is written again, nothing taken out.
+  c.selectAll();
+  c.nudge(3, 0);
+  ch = c.changesToStore(0);
+  CHECK_EQ(ids(ch.upsert), QStringList({"a", "b", "c"}));
+  CHECK(ch.remove.isEmpty());
+  c.markStored(0);
+  // Everything deleted.
+  c.deleteSelection();
+  ch = c.changesToStore(0);
+  CHECK(ch.upsert.empty());
+  CHECK_EQ(ch.remove.size(), 3);
+}
+
+TEST("saving", "what's stored isn't trusted once it may have changed from elsewhere") {
+  Core k(2);
+  EditorCore& c = k.c;
+  draw(c, 0, "a");
+  c.markStored(0);
+  draw(c, 0, "b");  // (unsaved: the page is kept, as it is here)
+  c.forgetAll();
+  const auto ch = c.changesToStore(0);
+  CHECK(ch.whole);
+  CHECK_EQ(ids(ch.upsert), QStringList({"a", "b"}));
+}
+
+TEST("saving", "a text box being typed in is always written") {
+  Core k(1);
+  EditorCore& c = k.c;
+  c.markStored(0);
+  c.down(0, 300, 300, 0.5, 0, "text", false);
+  c.up();
+  c.updateEdit("he");
+  auto ch = c.changesToStore(0);
+  CHECK_EQ(int(ch.upsert.size()), 1);
+  c.markStored(0);
+  // More typed into the same box (changed in place): written again.
+  c.updateEdit("hello");
+  ch = c.changesToStore(0);
+  CHECK_EQ(int(ch.upsert.size()), 1);
+  CHECK_EQ(ch.upsert[0]->text, QString("hello"));
+  c.markStored(0);
+  c.finishTextEdit();
+  ch = c.changesToStore(0);
+  CHECK_EQ(int(ch.upsert.size()), 1);
+  c.markStored(0);
+  CHECK(c.changesToStore(0).empty());
+}

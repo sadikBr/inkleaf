@@ -396,7 +396,7 @@ void drawImage(Canvas& c, const QJsonObject& el) {
   }
   const double x = bx + in.left, y = by + in.top, w = std::max(1.0, bw - in.left - in.right), h = std::max(1.0, bh - in.top - in.bottom);
   QImage img;
-  if (const QImage* im = imageFor(el["src"].toString())) img = *im;
+  img = imageFor(el["src"].toString());
   if (!img.isNull() && img.width() > 0) {
     // A crop: the part of the picture shown ([x, y, w, h] as 0..1 of it), so
     // the whole picture is drawn larger, around the box, and cut to it.

@@ -32,6 +32,10 @@ public:
     QJsonObject meta;  ///< id, width, height, template, paperColor, section, ...
     std::optional<Els> elements;
     bool dirty = false;
+    /// The elements as the store has them (as read, or as last saved), so a
+    /// save writes only what changed since. Unset: not known (the store may
+    /// have changed from elsewhere), and the next save writes the whole page.
+    std::optional<Els> stored = std::nullopt;
   };
 
   explicit EditorCore(const QJsonArray& pages);
@@ -138,6 +142,19 @@ public:
   /// Pages with unsaved changes (their flags are cleared: the app saves them).
   std::vector<int> takeDirty();
   void markDirty(int i);
+  /// What saving page `i` has to write: only what changed since the page was
+  /// read or last saved (an element is never changed in place, so one that is
+  /// still the same object is as stored), or the whole page when what's
+  /// stored isn't known.
+  struct StoreChanges {
+    bool whole = false;
+    Els upsert;          ///< to add, or to put in place of those with their ids (whole: every element)
+    QStringList remove;  ///< ids to take out
+    bool empty() const { return !whole && upsert.empty() && remove.isEmpty(); }
+  };
+  StoreChanges changesToStore(int i);
+  /// Page `i` was saved as it is now.
+  void markStored(int i);
   /// Before a change made from outside (the daftar): one undo step.
   void snapshot();
   /// After it: the page is saved and redrawn.
