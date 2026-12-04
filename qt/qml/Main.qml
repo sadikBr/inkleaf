@@ -29,7 +29,8 @@ ApplicationWindow {
         id: services
         onNotify: (message, error) => toast.show(message, error)
         // Saves the open notebook first; sync leaves it alone.
-        prepare: () => win.openNotebook && loader.item && loader.item.saveForSync ? loader.item.saveForSync() : ""
+        prepare: quiet => win.openNotebook && loader.item && loader.item.saveForSync ? loader.item.saveForSync(quiet) : ""
+        busy: () => !!(win.openNotebook && loader.item && loader.item.writingNow && loader.item.writingNow())
         onLibraryReplaced: {
             // Show what changed: the library again (a restored library has other notebooks).
             let still = false

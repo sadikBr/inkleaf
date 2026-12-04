@@ -360,6 +360,8 @@ public:
   Q_INVOKABLE void reloadPages(bool elementsToo = false);
   /// Saves pending changes now (before leaving the notebook).
   Q_INVOKABLE void flush();
+  /// How long ago the pen (or a finger, the mouse) last touched the page, in ms.
+  Q_INVOKABLE double idleMs() const;
   /// The page thumbnails still to be made (they're made in the background, a
   /// moment after a save): made now, before leaving for the library.
   Q_INVOKABLE void finishPictures();
@@ -459,7 +461,11 @@ private:
     double rev = 0;      // the element's revision in the editor core (a new one when it changes)
     QJsonObject data;    // pictures: the element, for drawing it again at another scale
     bool mesh = false;
-    std::shared_ptr<ink::Mesh> tris;
+    /// A stroke's triangles: x, y of each corner (floats: half what points take).
+    std::shared_ptr<std::vector<float>> verts;
+    /// Just written, on top of its page: drawn with the stroke under the pen
+    /// (not yet part of the page's own picture; see settleRecent).
+    bool recent = false;
     QColor color;
     QImage image;  // pictures: drawn at `scale`, covering `rect` (page units)
     QRectF rect;
@@ -478,7 +484,11 @@ private:
     bool synced = false;
     /// The elements its items were built from (while it isn't the page being worked on).
     std::optional<ed::Els> syncedEls;
-    quint64 version = 1;  // bumped when its items change
+    quint64 version = 1;  // bumped when its settled items change (its nodes are built again)
+    /// Bumped with every change to its items, the recent ones too.
+    quint64 changes = 0;
+    /// The items that are part of the page's own picture (all but the recent ones), as last built.
+    std::vector<std::shared_ptr<Item>> settled;
     std::vector<std::shared_ptr<Item>> items;  // in z order
     std::unordered_map<QString, std::shared_ptr<Item>> byId;
     // Paper pictures: the whole page, and a sharper part at high zoom.
@@ -798,4 +808,27 @@ private:
   void makeLayers();
   /// Has what the canvas shows drawn again (in place of update()).
   void repaint();
+  // Strokes just written stay out of their page's own picture for a moment
+  // (drawn with the stroke under the pen): adding one to the page makes the
+  // whole page's ink go to the GPU again, a wait that grew with the page.
+  // They join it when the pen has rested, or when there are many.
+  QTimer m_settleInk;
+  quint64 m_recentRev = 0, m_recentShown = ~quint64(0);
+  void settleRecent();
+  /// How far from the view a page's elements are kept ready (page units), and dropped past.
+  qreal nearReach() const;
+  /// Lets go of page `i`'s items (far from the view): made again when it comes near.
+  void dropItems(int i);
+  // Stroke meshes are worked out on other threads: for a page coming near,
+  // in the background (it shows when they're ready); for one in view now, on
+  // several threads at once.
+  QHash<quint64, std::shared_ptr<std::vector<float>>> m_meshReady;  ///< by element rev
+  QSet<QString> m_meshing;                                         ///< pages being worked out
+  QSet<QString> m_loadFailed;                                      ///< pages that couldn't be read there (read here)
+  /// Goes up whenever what the store holds of a page may have changed under a
+  /// read in progress (a save of it, a reload): that read is then let go.
+  QHash<QString, quint64> m_pageGen;
+  quint64 m_storeGen = 0;
+  /// Works out page `i`'s missing meshes in the background; false if there's too little to bother.
+  bool meshLater(int i);
 };

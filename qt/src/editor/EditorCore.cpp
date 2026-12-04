@@ -580,6 +580,24 @@ void EditorCore::markStored(int i) {
   pages[size_t(i)].stored = *pages[size_t(i)].elements;
 }
 
+bool EditorCore::adoptPage(int i, Els els) {
+  if (i < 0 || i >= int(pages.size()) || pages[size_t(i)].elements) return false;
+  pages[size_t(i)].stored = els;
+  pages[size_t(i)].elements = std::move(els);
+  return true;
+}
+
+bool EditorCore::unloadPage(int i) {
+  if (i < 0 || i >= int(pages.size()) || i == active) return false;
+  PageState& p = pages[size_t(i)];
+  if (p.dirty || !p.elements) return false;
+  // (Only as the store has it: nothing would be lost.)
+  if (!p.stored || *p.stored != *p.elements) return false;
+  p.elements.reset();
+  p.stored.reset();
+  return true;
+}
+
 void EditorCore::markDirty(int i) {
   if (i >= 0 && i < int(pages.size())) pages[size_t(i)].dirty = true;
 }

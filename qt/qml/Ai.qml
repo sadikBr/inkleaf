@@ -73,18 +73,20 @@ QtObject {
                 return
             }
             const p = pages[i]
-            const image = Catalog.pageWriting(p.pageId, p.width, p.height, 1400)
-            if (!image) { next(i + 1); return }
-            root.transcribe(image, (text, err) => {
-                if (err) {
-                    // Stop until the next round (no connection, no credit…).
-                    root.readError = err
-                    root.reading = false
-                    return
-                }
-                root.readError = ""
-                try { InkleafCore.call("setPageInkText", { pageId: p.pageId, text: text }) } catch (e) {}
-                next(i + 1)
+            // (Drawn on another thread: a full page takes long enough to hold up the pen.)
+            Catalog.pageWritingLater(p.pageId, p.width, p.height, 1400, image => {
+                if (!image) { next(i + 1); return }
+                root.transcribe(image, (text, err) => {
+                    if (err) {
+                        // Stop until the next round (no connection, no credit…).
+                        root.readError = err
+                        root.reading = false
+                        return
+                    }
+                    root.readError = ""
+                    try { InkleafCore.call("setPageInkText", { pageId: p.pageId, text: text }) } catch (e) {}
+                    next(i + 1)
+                })
             })
         }
         next(0)

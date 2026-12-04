@@ -224,12 +224,15 @@ Rectangle {
     Connections { target: area; function onWidthChanged() { root.bumpAnchor() } function onHeightChanged() { root.bumpAnchor() } }
 
     /** Saves everything (before a sync or a backup); returns this notebook's id. */
-    function saveForSync() {
-        canvas.finishEdit()
+    function saveForSync(quiet) {
+        // (`quiet`: the timed sync, which mustn't close a text box being typed in.)
+        if (!quiet) canvas.finishEdit()
         canvas.flush()
-        if (sidePane.item) { sidePane.item.canvas.finishEdit(); sidePane.item.canvas.flush() }
+        if (sidePane.item) { if (!quiet) sidePane.item.canvas.finishEdit(); sidePane.item.canvas.flush() }
         return notebookId
     }
+    /// The pen was on the page a moment ago (the timed sync waits for a pause).
+    function writingNow() { return canvas.idleMs() < 8000 || (sidePane.item ? sidePane.item.canvas.idleMs() < 8000 : false) }
 
     // --- daftar annossous --------------------------------------------------------
     /// The daftar's details when this notebook is one (else null).

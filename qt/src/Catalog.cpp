@@ -3,7 +3,10 @@
 #include <QBuffer>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QCoreApplication>
 #include <QPainter>
+#include <QPointer>
+#include <QThreadPool>
 #include <algorithm>
 
 #include "Core.h"
@@ -67,10 +70,12 @@ QString Catalog::currentList(const QString& text) const { return ed::currentList
 
 double Catalog::snapAngle(double rad, bool coarse) const { return ed::snapAngle(rad, coarse); }
 
-QString Catalog::pageWriting(const QString& pageId, double width, double height, int maxSide) const {
-  QString err;
-  const QJsonValue els = InkleafCore::instance()->callJson("elements", {{"pageId", pageId}}, &err);
-  if (!err.isEmpty() || !els.isArray() || width <= 0 || height <= 0) return {};
+namespace {
+/// A stored page's writing as a PNG data: URL ("" if it can't be read). From any thread.
+QString writingPicture(const QString& pageId, double width, double height, int maxSide) {
+  bool ok = false;
+  const QJsonValue els = InkleafCore::instance()->readJson(QStringLiteral("elements"), {{"pageId", pageId}}, &ok);
+  if (!ok || !els.isArray() || width <= 0 || height <= 0) return {};
   // The elements as the editor stores them: { id, kind, z, data } → data (with its id and kind).
   QJsonArray scene;
   for (const QJsonValue& v : els.toArray()) {
@@ -89,4 +94,21 @@ QString Catalog::pageWriting(const QString& pageId, double width, double height,
   buf.open(QIODevice::WriteOnly);
   out.save(&buf, "PNG");
   return "data:image/png;base64," + QString::fromLatin1(bytes.toBase64());
+}
+}  // namespace
+
+QString Catalog::pageWriting(const QString& pageId, double width, double height, int maxSide) const { return writingPicture(pageId, width, height, maxSide); }
+
+void Catalog::pageWritingLater(const QString& pageId, double width, double height, int maxSide, const QJSValue& done) {
+  const quint64 id = ++m_nextWaiting;
+  m_waiting.insert(id, done);
+  QPointer<Catalog> self(this);
+  QThreadPool::globalInstance()->start([self, id, pageId, width, height, maxSide] {
+    const QString picture = writingPicture(pageId, width, height, maxSide);
+    QMetaObject::invokeMethod(qApp, [self, id, picture] {
+      if (!self) return;
+      QJSValue cb = self->m_waiting.take(id);
+      if (cb.isCallable()) cb.call({QJSValue(picture)});
+    }, Qt::QueuedConnection);
+  });
 }

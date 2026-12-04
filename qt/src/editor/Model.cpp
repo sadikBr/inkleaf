@@ -1,4 +1,5 @@
 #include "Model.h"
+#include <atomic>
 
 #include <QUuid>
 #include <algorithm>
@@ -188,7 +189,8 @@ QJsonObject El::toJson(bool withPoints) const {
 }
 
 ElPtr makeEl(El e) {
-  static quint64 counter = 0;
+  // (Pages are also read on a worker thread.)
+  static std::atomic<quint64> counter{0};
   e.rev = ++counter;
   e.cachedBounds.reset();
   e.cachedFrame.reset();

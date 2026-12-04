@@ -123,6 +123,20 @@ QJsonValue InkleafCore::callJson(const QString& cmd, const QJsonObject& args, QS
   return v;
 }
 
+QJsonValue InkleafCore::readJson(const QString& cmd, const QJsonObject& args, bool* ok) const {
+  if (ok) *ok = false;
+  if (!m_core) return {};
+  const QByteArray a = QJsonDocument(args).toJson(QJsonDocument::Compact);
+  InkleafResult r = inkleaf_call(m_core, cmd.toUtf8().constData(), a.constData(), nullptr, 0);
+  const QByteArray out(reinterpret_cast<const char*>(r.data), int(r.len));
+  const bool good = r.ok;
+  inkleaf_free(r);
+  if (!good) return {};
+  const QJsonDocument doc = QJsonDocument::fromJson("[" + out + "]");
+  if (ok) *ok = true;
+  return doc.array().isEmpty() ? QJsonValue() : doc.array().first();
+}
+
 QByteArray InkleafCore::callRaw(const QString& cmd, const QByteArray& argsJson, QString* error) {
   if (!m_core) {
     if (error) *error = m_lastError;

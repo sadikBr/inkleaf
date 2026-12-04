@@ -263,3 +263,47 @@ TEST("saving", "a text box being typed in is always written") {
   c.markStored(0);
   CHECK(c.changesToStore(0).empty());
 }
+
+// --- keeping only the pages near the view loaded -------------------------------------------
+
+TEST("saving", "a page is let go only when the store has all of it") {
+  Core k(3);
+  EditorCore& c = k.c;
+  draw(c, 1, "a");
+  c.activate(0);
+  // Written on and not saved: it stays.
+  CHECK(!c.unloadPage(1));
+  c.markStored(1);
+  c.pages[1].dirty = false;
+  // The page being worked on stays, whatever its state.
+  c.activate(1);
+  CHECK(!c.unloadPage(1));
+  c.activate(0);
+  // Saved, and not the one being worked on: it goes, and nothing of it is kept.
+  CHECK(c.unloadPage(1));
+  CHECK(!c.pages[1].elements);
+  CHECK(!c.unloadPage(1));  // (already gone)
+}
+
+TEST("saving", "a page read in the background doesn't replace one already here") {
+  Core k(2);
+  EditorCore& c = k.c;
+  draw(c, 0, "mine");
+  // Read while it was being written on: what's here wins.
+  CHECK(!c.adoptPage(0, Els{dot("old", 10, 10)}));
+  CHECK_EQ(ids(c.load(0)), QStringList({"mine"}));
+  // A page that isn't loaded takes what was read, as the store has it:
+  // nothing to save.
+  c.pages[1].elements.reset();
+  c.pages[1].stored.reset();
+  CHECK(c.adoptPage(1, Els{dot("read", 10, 10)}));
+  CHECK_EQ(ids(c.load(1)), QStringList({"read"}));
+  CHECK(c.changesToStore(1).empty());
+  // And its undo history still works after it's let go and read again.
+  c.activate(1);
+  c.addElement(dot("new", 50, 50));
+  c.markStored(1);
+  c.pages[1].dirty = false;
+  c.activate(0);
+  CHECK(c.unloadPage(1));
+}

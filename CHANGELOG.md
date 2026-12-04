@@ -7,10 +7,12 @@ section here before it can be published (`scripts/check-version.py`).
 
 ## 0.22.5
 
-- Writing keeps up with the pen on full pages and through long sessions. The stroke you're writing is now drawn on its own, so a page full of ink and pictures no longer makes every frame slower; and a save writes only what changed (it wrote the whole page again, pictures and all, at every pause in your writing).
+- Writing keeps up with the pen on full pages, in long notebooks and through long sessions. The stroke you're writing, and the ones just written, are drawn on their own, so finishing a stroke no longer waits on all the ink already there; a change to one page no longer sends every page's ink to the graphics card again; and a save writes only what changed (it wrote the whole page again, pictures and all, at every pause).
+- Long notebooks stay light: only the pages near the one you're on are kept ready (the others come back as you scroll to them), and a page's ink is prepared in the background instead of holding up the view. A 60-page notebook full of writing used several gigabytes of memory after scrolling through it; it now uses a fraction of that.
 - Page thumbnails are made in the background, a moment after a change, instead of between two words.
-- The zoom box no longer redraws the page after every stroke while it's closed.
-- Pictures are lighter: a camera-sized photo is stored at a size that still prints sharply when you insert it, and each picture is kept in memory once (not once per part of the app that draws it), the least recently used let go.
+- The zoom box no longer redraws the page after every stroke while it's closed, and open it redraws only its own lines.
+- Pictures are lighter: a camera-sized photo is stored at a size that still prints sharply when you insert it, and each picture is kept in memory once, the least recently used let go.
+- The sync that runs every couple of minutes waits for a pause in your writing, and no longer closes a text box you're typing in. Reading handwriting for search (when that's on) no longer holds up the pen.
 
 ## 0.22.4
 

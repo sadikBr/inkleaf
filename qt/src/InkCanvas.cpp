@@ -1,5 +1,7 @@
 #include "draw/Elements.h"
 #include <QPointer>
+#include <thread>
+#include <atomic>
 #include <QThreadPool>
 #include "draw/Strokes.h"
 #include "InkCanvas.h"
@@ -81,6 +83,76 @@ QSGGeometryNode* meshNode(const std::vector<QPointF>& tris, const QColor& color)
   n->setMaterial(m);
   n->setFlags(QSGNode::OwnsGeometry | QSGNode::OwnsMaterial);
   return n;
+}
+
+/// The same, from corners kept as floats (x, y, x, y, …).
+QSGGeometryNode* meshNode(const std::vector<float>& xy, const QColor& color) {
+  auto* g = new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), int(xy.size() / 2));
+  g->setDrawingMode(QSGGeometry::DrawTriangles);
+  if (!xy.empty()) memcpy(g->vertexData(), xy.data(), xy.size() * sizeof(float));
+  auto* m = new QSGFlatColorMaterial;
+  m->setColor(color);
+  auto* n = new QSGGeometryNode;
+  n->setGeometry(g);
+  n->setMaterial(m);
+  n->setFlags(QSGNode::OwnsGeometry | QSGNode::OwnsMaterial);
+  return n;
+}
+
+/// A stroke drawn as a mesh (pen and highlighter ink, not dashed)?
+bool meshStroke(const ed::El& el) {
+  return el.kind == ed::Kind::Stroke && ink::meshDrawn(el.style.value_or(QString()), el.tool == "highlighter") && !el.extra.contains("dash");
+}
+
+/// A stroke's mesh, as when it was written. (Reads the element only: safe on any thread.)
+std::shared_ptr<std::vector<float>> meshOf(const ed::El& el) {
+  std::vector<ink::Point> p;
+  p.reserve(el.points.size());
+  for (const ed::Pt& q : el.points) p.push_back({float(q[0]), float(q[1]), float(q[2])});
+  ink::Mesh m;
+  ink::strokeMesh(p, ink::penFromName(el.style.value_or(QString()), el.tool == "highlighter"), float(el.width), el.smooth ? float(*el.smooth) : ink::kSmoothNormal, m);
+  auto out = std::make_shared<std::vector<float>>();
+  out->reserve(m.tris.size() * 2);
+  for (const QPointF& v : m.tris) {
+    out->push_back(float(v.x()));
+    out->push_back(float(v.y()));
+  }
+  return out;
+}
+
+/// Many strokes' meshes at once, on several threads (this one too).
+std::vector<std::shared_ptr<std::vector<float>>> meshesOf(const std::vector<ed::ElPtr>& els, int threads) {
+  std::vector<std::shared_ptr<std::vector<float>>> out(els.size());
+  std::atomic<size_t> next{0};
+  const auto work = [&] {
+    for (size_t k = next.fetch_add(16); k < els.size(); k = next.fetch_add(16))
+      for (size_t j = k; j < std::min(els.size(), k + 16); ++j) out[j] = meshOf(*els[j]);
+  };
+  std::vector<std::thread> pool;
+  for (int t = 1; t < threads; ++t) pool.emplace_back(work);
+  work();
+  for (std::thread& t : pool) t.join();
+  return out;
+}
+
+/// A page's elements, read from the store (from any thread). `ok` false if they couldn't be.
+ed::Els readPage(const QString& pageId, bool* ok) {
+  ed::Els out;
+  const QJsonValue v = InkleafCore::instance()->readJson(QStringLiteral("elements"), {{"pageId", pageId}}, ok);
+  if (ok && !*ok) return out;
+  for (ed::El& e : ed::fromStored(v.toArray())) out.push_back(ed::makeEl(std::move(e)));
+  return out;
+}
+
+/// The one thread pages' meshes are worked out on ahead of time.
+QThreadPool& meshPool() {
+  static QThreadPool* pool = [] {
+    auto* p = new QThreadPool(qApp);
+    p->setMaxThreadCount(1);
+    QObject::connect(qApp, &QCoreApplication::aboutToQuit, p, [p] { p->clear(); p->waitForDone(3000); });
+    return p;
+  }();
+  return *pool;
 }
 
 void setMesh(QSGGeometryNode* n, const std::vector<QPointF>& tris, const QColor& color) {
@@ -168,6 +240,13 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
     });
     beat->start();
   }
+  m_settleInk.setSingleShot(true);
+  m_settleInk.setInterval(2000);
+  connect(&m_settleInk, &QTimer::timeout, this, [this] {
+    // Not between two strokes: when the pen has rested.
+    if (m_g.kind != Gesture::None || nowMs() - m_lastInputMs < 1800) return m_settleInk.start();
+    settleRecent();
+  });
   m_thumbSoon.setSingleShot(true);
   m_thumbSoon.setInterval(1500);
   connect(&m_thumbSoon, &QTimer::timeout, this, &InkCanvas::makeStaleThumbnails);
@@ -213,11 +292,14 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
       // A PDF page: its PDF drawn on the renderer's thread, a few at a time
       // (after the pages on screen); the thumbnail is made when it's back.
       if (p.hasPdf()) {
-        if (!m_thumbPending.contains(p.id) && !m_thumbReady.contains(p.id) && !m_thumbFailed.contains(p.id) && PdfRenderQueue::instance().waiting(PdfRenderQueue::Thumbnail) < 6) askThumbnail(i);
+        // (One at each stage at most: asked for, drawn and waiting, being made.)
+        if (!m_thumbPending.contains(p.id) && !m_thumbReady.contains(p.id) && !m_thumbMaking.contains(p.id) && !m_thumbFailed.contains(p.id) && m_thumbMaking.size() < 3 &&
+            PdfRenderQueue::instance().waiting(PdfRenderQueue::Thumbnail) < 6)
+          askThumbnail(i);
         continue;
       }
       // The rest: drawn on the thumbnails' thread, a few at a time.
-      if (m_thumbMaking.contains(p.id)) continue;
+      if (m_thumbMaking.contains(p.id) || m_thumbFailed.contains(p.id)) continue;
       if (m_thumbMaking.size() >= 3) break;
       thumbnailLater(i);
       ++done;
@@ -513,6 +595,23 @@ void InkCanvas::syncPage(int i) {
   else pg.syncedEls.reset();
   want.reserve(els.size());
   int fetched = 0;
+  const bool wasSynced = pg.synced;
+  // Many meshes to work out (a page of ink shown for the first time): on
+  // several threads at once, so the wait is a fraction of what one would take.
+  {
+    std::vector<ed::ElPtr> need;
+    for (const ed::ElPtr& el : els) {
+      if (!meshStroke(*el) || m_meshReady.contains(el->rev)) continue;
+      const auto found = pg.byId.find(el->id);
+      if (found != pg.byId.end() && found->second->rev == double(el->rev)) continue;
+      need.push_back(el);
+    }
+    if (need.size() >= 48) {
+      const int threads = std::clamp(int(std::thread::hardware_concurrency()) - 1, 1, 6);
+      const auto made = meshesOf(need, threads);
+      for (size_t k = 0; k < need.size(); ++k) m_meshReady.insert(need[k]->rev, made[k]);
+    }
+  }
   for (const ed::ElPtr& el : els) {
     if (m_ed->isHidden(i, el->id)) continue;
     const double rev = double(el->rev);
@@ -528,16 +627,20 @@ void InkCanvas::syncPage(int i) {
     if (el->kind == ed::Kind::Stroke) {
       const QString style = el->style.value_or(QString());
       const bool hl = el->tool == "highlighter";
-      if (ink::meshDrawn(style, hl) && !el->extra.contains("dash")) {
+      if (meshStroke(*el)) {
         // Pen and highlighter ink: a mesh, as when it was written (dashed lines are pictures).
-        std::vector<ink::Point> p;
-        p.reserve(el->points.size());
-        for (const ed::Pt& q : el->points) p.push_back({float(q[0]), float(q[1]), float(q[2])});
         it->mesh = true;
         const ink::Pen pen = ink::penFromName(style, hl);
-        it->tris = std::make_shared<ink::Mesh>();
-        ink::strokeMesh(p, pen, float(el->width), el->smooth ? float(*el->smooth) : ink::kSmoothNormal, *it->tris);
+        // (Worked out already, ahead of time or just above; else here.)
+        if (const auto ready = m_meshReady.constFind(el->rev); ready != m_meshReady.constEnd()) {
+          it->verts = *ready;
+          m_meshReady.erase(ready);
+        } else {
+          it->verts = meshOf(*el);
+        }
         it->color = inkColor(Canvas::parseColor(el->color.isEmpty() ? QStringLiteral("#111827") : el->color), pen);
+        // A new stroke on the page being written on: recent (if it's on top, below).
+        it->recent = wasSynced && !resting && found == pg.byId.end();
       } else {
         // Textured nibs: drawn as pictures.
         it->data = el->toJson();
@@ -578,11 +681,137 @@ void InkCanvas::syncPage(int i) {
       m_graveyard.push_back(it);
       changed = true;
     }
+  // The recent strokes are the ones on top of the page being written on: one
+  // with settled ink over it, or on a page that's been left, joins its page.
+  {
+    bool top = !resting;
+    int count = 0;
+    for (auto k = items.rbegin(); k != items.rend(); ++k) {
+      Item& it = **k;
+      if (!it.recent) top = false;
+      else if (!top) it.recent = false;
+      else ++count;
+    }
+    // (Many: they join the page now, rather than weigh on every frame.)
+    if (count > 400)
+      for (auto& it : items) it->recent = false;
+  }
+  std::vector<std::shared_ptr<Item>> settled;
+  settled.reserve(items.size());
+  for (const auto& it : items)
+    if (!it->recent) settled.push_back(it);
   pg.items = std::move(items);
   pg.byId = std::move(byId);
   pg.synced = true;
-  if (changed) pg.version++;
+  if (changed) {
+    pg.changes++;
+    ++m_recentRev;
+  }
+  // The page's own picture is made again only when its settled items changed.
+  if (!wasSynced || settled != pg.settled) {
+    pg.settled = std::move(settled);
+    pg.version++;
+  }
+  if (!resting && std::any_of(pg.items.begin(), pg.items.end(), [](const auto& it) { return it->recent; })) m_settleInk.start();
   if (trace && timer.nsecsElapsed() > 3e6) qInfo("syncPage %d %.1f ms (%d fetched)", i, timer.nsecsElapsed() / 1e6, fetched);
+}
+
+void InkCanvas::settleRecent() {
+  bool any = false;
+  for (Page& pg : m_pages) {
+    bool here = false;
+    for (auto& it : pg.items)
+      if (it->recent) it->recent = false, here = true;
+    if (!here) continue;
+    pg.settled = pg.items;
+    pg.version++;
+    any = true;
+  }
+  if (!any) return;
+  ++m_recentRev;
+  repaint();
+}
+
+double InkCanvas::idleMs() const { return nowMs() - m_lastInputMs; }
+
+qreal InkCanvas::nearReach() const { return std::max<qreal>(height() / std::max(0.05, m_zoom) * 2.5, 3000); }
+
+void InkCanvas::dropItems(int i) {
+  Page& p = m_pages[size_t(i)];
+  if (p.items.empty() && !p.synced) return;
+  for (auto& it : p.items) m_graveyard.push_back(it);
+  p.items.clear();
+  p.byId.clear();
+  p.settled.clear();
+  p.syncedEls.reset();
+  p.synced = false;
+  p.version++;
+  p.changes++;
+  ++m_recentRev;
+  // Its elements too (read again when it comes near), unless something of it isn't saved.
+  if (m_ed) m_ed->unloadPage(i);
+}
+
+bool InkCanvas::meshLater(int i) {
+  if (!m_ed || i < 0 || i >= int(m_pages.size())) return false;
+  const Page& pg = m_pages[size_t(i)];
+  if (m_meshing.contains(pg.id)) return true;
+  if (m_loadFailed.contains(pg.id)) return false;
+  // Not read yet: read there too (reading a full page takes longer than its meshes).
+  const bool loaded = m_ed->pages[size_t(i)].elements.has_value();
+  std::vector<ed::ElPtr> need;
+  if (loaded) {
+    for (const ed::ElPtr& el : m_ed->load(i)) {
+      if (!meshStroke(*el) || m_meshReady.contains(el->rev)) continue;
+      const auto found = pg.byId.find(el->id);
+      if (found != pg.byId.end() && found->second->rev == double(el->rev)) continue;
+      need.push_back(el);
+    }
+    if (need.size() < 48) return false;
+  }
+  // (Those of pages scrolled past before they were used don't pile up.)
+  if (m_meshReady.size() > 30000) m_meshReady.clear();
+  const QString id = pg.id;
+  m_meshing.insert(id);
+  const quint64 pageGen = m_pageGen.value(id), storeGen = m_storeGen;
+  QPointer<InkCanvas> self(this);
+  meshPool().start([self, id, need, loaded, pageGen, storeGen]() mutable {
+    ed::Els els;
+    bool ok = true;
+    if (!loaded) {
+      els = readPage(id, &ok);
+      for (const ed::ElPtr& el : els)
+        if (meshStroke(*el)) need.push_back(el);
+    }
+    const auto made = meshesOf(need, 1);
+    QMetaObject::invokeMethod(qApp, [self, id, need, made, els, loaded, ok, pageGen, storeGen] {
+      if (!self) return;
+      InkCanvas& c = *self;
+      c.m_meshing.remove(id);
+      const int at = c.pageIndexOf(id);
+      // (Still wanted: not left behind, nor drawn meanwhile, nor scrolled far past.)
+      if (at < 0 || !c.m_ed || c.m_pages[size_t(at)].synced) return;
+      {
+        const Page& pg = c.m_pages[size_t(at)];
+        const QPointF o = c.origin();
+        const qreal viewTop = -o.y() / c.m_zoom, viewBottom = (c.height() - o.y()) / c.m_zoom;
+        const qreal d = pg.top > viewBottom ? pg.top - viewBottom : pg.top + pg.h < viewTop ? viewTop - (pg.top + pg.h) : 0;
+        if (d > c.nearReach() * 1.8) return;
+      }
+      if (!loaded) {
+        if (!ok) {
+          // It couldn't be read there: read here, the usual way.
+          c.m_loadFailed.insert(id);
+          return c.refresh();
+        }
+        // What the store holds of it changed meanwhile (saved, reloaded): asked again.
+        if (pageGen != c.m_pageGen.value(id) || storeGen != c.m_storeGen || !c.m_ed->adoptPage(at, els)) return c.refresh();
+      }
+      for (size_t k = 0; k < need.size(); ++k) c.m_meshReady.insert(need[k]->rev, made[k]);
+      c.refresh();
+    }, Qt::QueuedConnection);
+  });
+  return true;
 }
 
 // --- loading --------------------------------------------------------------------------
@@ -594,6 +823,9 @@ void InkCanvas::setNotebookId(const QString& id) {
   m_thumbStale.clear();
   m_notebookId = id;
   // Another notebook: none of this one's history.
+  ++m_storeGen;
+  m_loadFailed.clear();
+  m_meshReady.clear();
   if (m_ed) m_ed->forgetAll();
   m_ops.clear();
   emit notebookIdChanged();
@@ -684,6 +916,9 @@ QVariantList InkCanvas::pages() const {
 void InkCanvas::reloadPages(bool elementsToo) {
   if (m_notebookId.isEmpty()) return;
   flush();
+  // (A page being read in the background may be of before this: let go.)
+  ++m_storeGen;
+  m_loadFailed.clear();
   if (elementsToo) {
     // Changed from elsewhere (the assistant, the daftar): the history is of
     // pages as they were, so it goes.
@@ -718,6 +953,7 @@ void InkCanvas::reloadCover() {
   applyPages(pages);
   for (int i = 0; i < int(m_pages.size()); ++i) {
     if (!m_pages[i].tmpl.startsWith("cover")) continue;
+    ++m_storeGen;
     m_ed->forgetPage(i);
     Page& p = m_pages[i];
     for (auto& it : p.items) m_graveyard.push_back(it);
@@ -865,6 +1101,7 @@ void InkCanvas::flush() {
       continue;
     }
     m_ed->markStored(i);
+    ++m_pageGen[m_pages[i].id];
     if (m_saveFailing) {
       m_saveFailing = false;
       emit message(QStringLiteral("Saved"), false);
@@ -879,7 +1116,7 @@ void InkCanvas::flush() {
 void InkCanvas::askThumbnail(int i) {
   if (i < 0 || i >= int(m_pages.size())) return;
   Page& p = m_pages[size_t(i)];
-  if (!p.hasPdf() || m_thumbPending.contains(p.id) || m_thumbFailed.contains(p.id)) return;
+  if (!p.hasPdf() || m_thumbPending.contains(p.id) || m_thumbMaking.contains(p.id) || m_thumbFailed.contains(p.id)) return;
   const double s = (p.tmpl.startsWith("cover") ? 420.0 : 300.0) / p.w;
   const QString asset = p.meta["backgroundAsset"].toString();
   const int bp = p.meta["backgroundPage"].toInt();
@@ -948,6 +1185,11 @@ void InkCanvas::makeStaleThumbnails() {
 void InkCanvas::thumbnailLater(int i, const QImage* pdf) {
   if (i < 0 || i >= int(m_pages.size()) || !m_ed) return;
   Page& p = m_pages[size_t(i)];
+  // One being made already: once more when it's back (never two at once of a page).
+  if (m_thumbMaking.contains(p.id)) {
+    m_thumbStale.insert(p.id);
+    return;
+  }
   const bool cover = p.tmpl.startsWith("cover");
   const double s = (cover ? 420.0 : 300.0) / p.w;
   const QSize size(int(std::ceil(p.w * s)), int(std::ceil(p.h * s)));
@@ -968,14 +1210,24 @@ void InkCanvas::thumbnailLater(int i, const QImage* pdf) {
   const QString id = p.id;
   // (Elements are never changed in place, so they're safe to draw from there:
   // all but the text box being typed in, which goes as a copy.)
-  ed::Els els = m_ed->load(i);
+  // (A page not read here is read there: reading a full page takes a while.)
+  const bool loaded = m_ed->pages[size_t(i)].elements.has_value();
+  ed::Els els;
+  if (loaded) els = m_ed->load(i);
   if (const ed::ElPtr& typing = m_ed->editing())
     for (ed::ElPtr& e : els)
       if (e == typing) e = std::make_shared<ed::El>(*e);
   m_thumbMaking.insert(id);
   QPointer<InkCanvas> self(this);
-  thumbnailPool().start([self, id, base, size, s, els] {
-    const QString url = drawThumbnail(base, size, s, els);
+  thumbnailPool().start([self, id, base, size, s, els, loaded] {
+    bool ok = true;
+    const QString url = drawThumbnail(base, size, s, loaded ? els : readPage(id, &ok));
+    if (!ok) {
+      QMetaObject::invokeMethod(qApp, [self, id] {
+        if (self) self->m_thumbMaking.remove(id), self->m_thumbFailed.insert(id);
+      }, Qt::QueuedConnection);
+      return;
+    }
     QMetaObject::invokeMethod(qApp, [self, id, url] {
       if (self) self->thumbnailMade(id, url);
     }, Qt::QueuedConnection);
@@ -997,6 +1249,8 @@ void InkCanvas::thumbnailMade(const QString& id, const QString& url) {
   }
   // Changed again while it was drawn: once more, in a moment.
   if (!m_thumbStale.isEmpty() && !m_thumbSoon.isActive()) m_thumbSoon.start();
+  // (And on with the pages that have none yet.)
+  if (!m_thumbFill.isActive()) m_thumbFill.start(120);
 }
 
 bool InkCanvas::makePicturesNow() {
@@ -1025,7 +1279,6 @@ void InkCanvas::finishPictures() {
 void InkCanvas::storeThumbnail(int i, const QImage* pdf) {
   if (i < 0 || i >= int(m_pages.size())) return;
   Page& p = m_pages[i];
-  if (!p.synced) syncPage(i);
   // Covers are drawn sharper: the library shows them full-size. Drawn at the
   // picture's own size (not the screen's paper shrunk, which skipped rows: ruled
   // lines came out uneven and thin lines like the margin vanished).
@@ -2088,7 +2341,23 @@ QImage InkCanvas::regionImage(int page, const QRectF& region, double scale, bool
   if (page < 0 || page >= int(m_pages.size()) || region.isEmpty()) return {};
   const Page& p = m_pages[page];
   QImage img = paperWithBackground(p, scale, region).convertToFormat(QImage::Format_ARGB32_Premultiplied);
-  const QImage ink = draw::elementsImage(withGesture ? sceneWithGesture(page) : sceneJson(page), scale, region);
+  // Only what's in (or near) the region: the zoom box shows a line or two of a
+  // page, and making every stroke of the page ready to draw took far longer
+  // than drawing those few.
+  QJsonArray scene;
+  if (withGesture) {
+    scene = sceneWithGesture(page);
+  } else if (m_ed) {
+    const QRectF reach = region.adjusted(-40, -40, 40, 40);
+    for (const ed::ElPtr& e : m_ed->load(page)) {
+      const ed::Rect& b = ed::EditorCore::boxOf(*e);
+      const double pad = e->kind == ed::Kind::Text ? std::max(12.0, e->fontSize.value_or(20)) : std::max(6.0, e->width);
+      // (Turned things reach past their box: kept whenever they're turned.)
+      if (e->rot() == 0 && !QRectF(b.x - pad, b.y - pad, b.w + 2 * pad, b.h + 2 * pad).intersects(reach)) continue;
+      scene.append(e->toJson());
+    }
+  }
+  const QImage ink = draw::elementsImage(scene, scale, region);
   if (!img.isNull() && !ink.isNull()) {
     QPainter painter(&img);
     painter.drawImage(QRectF(0, 0, img.width(), img.height()), ink);
@@ -2120,7 +2389,7 @@ QJsonObject InkCanvas::liveStroke(int page) const {
 }
 
 quint64 InkCanvas::pageVersion(int page) const {
-  return page >= 0 && page < int(m_pages.size()) ? m_pages[page].version : 0;
+  return page >= 0 && page < int(m_pages.size()) ? m_pages[page].version + m_pages[page].changes : 0;
 }
 
 // --- spelling -------------------------------------------------------------------------
@@ -2716,15 +2985,17 @@ bool InkCanvas::prefetchStep() {
   const qreal screen = height() / m_zoom;
   const qreal viewTop = -o.y() / m_zoom, viewBottom = (height() - o.y()) / m_zoom;
   const qreal reach = std::max<qreal>(screen * 10, 8000);
+  const qreal near = nearReach();
   // The nearest page not ready yet: near the view, loaded and drawn; further
-  // off, only loaded (its pictures are made as it comes near).
+  // off, only its paper.
   int best = -1;
   qreal bestDist = 0;
   for (int i = 0; i < int(m_pages.size()); ++i) {
     const Page& p = m_pages[i];
     const qreal d = p.top > viewBottom ? p.top - viewBottom : p.top + p.h < viewTop ? viewTop - (p.top + p.h) : 0;
-    // (Far off, not even loaded: a long PDF would keep it busy for minutes.)
-    bool ready = p.synced || d > reach * 3;
+    // Its elements only near the view (a long notebook kept all of them, and
+    // drew them every frame); its paper a good way further.
+    bool ready = p.synced || d > near || m_meshing.contains(p.id);
     if (ready && d <= reach) {
       ready = p.paperScale > 0 || p.paperPending > 0;
       for (const auto& it : p.items)
@@ -2739,7 +3010,12 @@ bool InkCanvas::prefetchStep() {
   if (best < 0) return false;
   static const bool trace = qEnvironmentVariableIsSet("INKLEAF_TRACE");
   Page& p = m_pages[best];
-  if (!p.synced) syncPage(best);
+  if (!p.synced && bestDist <= near) {
+    // A page of ink: its meshes are worked out in the background first (it's
+    // not in view yet), and it's built when they're back.
+    if (meshLater(best)) return true;
+    syncPage(best);
+  }
   if (bestDist > reach) return true;
   const double s = renderScale();
   if (p.paperScale <= 0) {
@@ -2785,6 +3061,11 @@ void InkCanvas::updatePolish() {
     Page& p = m_pages[i];
     const bool near = p.top + p.h >= top && p.top <= bottom;
     if (near && !p.synced) {
+      // Not read yet (scrolled or jumped to): read and worked out in the
+      // background, its paper showing meanwhile, so the view never waits.
+      // (The page being worked on, and one with something happening on it, at once.)
+      if (i != m_ed->active && m_g.kind == Gesture::None && !m_ed->pages[size_t(i)].elements && meshLater(i)) continue;
+      if (m_meshing.contains(p.id) && !m_ed->pages[size_t(i)].elements && m_g.kind == Gesture::None && i != m_ed->active) continue;
       syncPage(i);
       any = true;
     }
@@ -2959,9 +3240,15 @@ void InkCanvas::renderPictures(bool missingOnly) {
   // Pages far from the view let their pictures go (made again as they come
   // near): a long PDF scrolled through would otherwise keep every page's.
   const qreal keep = std::max<qreal>(screen * 10, 8000) * 1.5;
+  const qreal dropAt = nearReach() * 1.8;
   for (int i = 0; i < int(m_pages.size()); ++i) {
     Page& p = m_pages[i];
     const qreal d = p.top > viewBottom ? p.top - viewBottom : p.top + p.h < viewTop ? viewTop - (p.top + p.h) : 0;
+    // (What's on it sooner than its paper: the ink is what weighs.)
+    if (d > dropAt && m_g.kind == Gesture::None) {
+      if (p.synced || !p.items.empty()) dropItems(i);
+      else if (m_ed->pages[size_t(i)].elements) m_ed->unloadPage(i);  // (read, then scrolled past)
+    }
     if (d > keep && (!p.paperImg.isNull() || !p.detailImg.isNull())) {
       p.paperImg = QImage();
       p.detailImg = QImage();
@@ -3287,6 +3574,7 @@ void InkCanvas::release() {
       if (traceRelease && t.nsecsElapsed() > 3e6) qInfo("release %.1f ms", t.nsecsElapsed() / 1e6);
     }
   } releaseDone{releaseTimer};
+  m_lastInputMs = nowMs();
   setWriting(false);
   m_holdSelect.stop();
   m_holdPoint.stop();
@@ -3688,6 +3976,8 @@ QSGNode* InkCanvas::updatePagesNode(QSGNode* old) {
     // Items' nodes were children of pages: forget them.
     for (Page& p : m_pages)
       for (auto& it : p.items) {
+        // (A recent stroke's node is in the other layer's tree: it stays.)
+        if (it->recent) continue;
         it->node = nullptr;
         it->texture = nullptr;
         if (!it->mesh) it->imageDirty = !it->image.isNull();
@@ -3779,11 +4069,14 @@ QSGNode* InkCanvas::updatePagesNode(QSGNode* old) {
     QSGNode* container = n.items;
     while (QSGNode* c = container->firstChild()) container->removeChildNode(c);
     for (auto& it : pg.items) {
+      if (it->recent) continue;  // drawn with the stroke under the pen, for now
       if (!it->mesh && it->image.isNull()) continue;  // its picture comes once drawn
+      // (One that was recent: out of the other layer's tree.)
+      if (it->node && it->node->parent()) it->node->parent()->removeChildNode(it->node);
       if (!it->node) {
         auto* t = new QSGTransformNode;
         if (it->mesh) {
-          if (it->tris && !it->tris->tris.empty()) t->appendChildNode(meshNode(it->tris->tris, it->color));
+          if (it->verts && !it->verts->empty()) t->appendChildNode(meshNode(*it->verts, it->color));
         } else {
           auto* img = win->createImageNode();
           img->setOwnsTexture(true);
@@ -3804,6 +4097,10 @@ QSGNode* InkCanvas::updatePagesNode(QSGNode* old) {
     }
     n.version = pg.version;
     m_liveTransformDirty = true;
+    // Each page its own batch root (Qt makes a transform node one when its
+    // matrix is marked changed with enough under it): a change on one page
+    // then sends that page's ink to the GPU again, not every loaded page's.
+    n.page->markDirty(QSGNode::DirtyMatrix);
   }
 
   // Selected items following the pointer.
@@ -3829,17 +4126,33 @@ QSGNode* InkCanvas::updatePagesNode(QSGNode* old) {
 
 QSGNode* InkCanvas::updateLiveNode(QSGNode* old) {
   QQuickWindow* win = window();
-  // root → live ink (clipped to its page); overlay.
+  // root → the strokes just written (clipped to their page); live ink (clipped to its page); overlay.
   auto* root = old;
-  QSGTransformNode *liveT, *overlayT;
+  QSGTransformNode *recentT, *liveT, *overlayT;
   QSGGeometryNode *live, *liveGlow;
-  QSGClipNode* liveClip;
+  QSGClipNode *recentClip, *liveClip;
+  const auto pageClip = [] {
+    auto* c = new QSGClipNode;
+    c->setIsRectangular(true);
+    c->setGeometry(new QSGGeometry(QSGGeometry::defaultAttributes_Point2D(), 4));
+    c->setFlag(QSGNode::OwnsGeometry);
+    return c;
+  };
   if (!root) {
     root = new QSGNode;
+    recentT = new QSGTransformNode;
+    recentClip = pageClip();
+    recentT->appendChildNode(recentClip);
+    root->appendChildNode(recentT);
+    // (A new scene: the recent strokes' old nodes went with the last one.)
+    for (Page& p : m_pages)
+      for (auto& it : p.items)
+        if (it->recent) it->node = nullptr;
+    m_recentShown = ~quint64(0);
     liveT = new QSGTransformNode;
     overlayT = new QSGTransformNode;
-    live = meshNode({}, Qt::black);
-    liveGlow = meshNode({}, Qt::transparent);
+    live = meshNode(std::vector<QPointF>{}, Qt::black);
+    liveGlow = meshNode(std::vector<QPointF>{}, Qt::transparent);
     // The stroke being written is clipped to its page (ink stays on the paper).
     liveClip = new QSGClipNode;
     liveClip->setIsRectangular(true);
@@ -3854,7 +4167,9 @@ QSGNode* InkCanvas::updateLiveNode(QSGNode* old) {
     m_liveChanged = true;
     m_overlayShownKey = -1;
   } else {
-    liveT = static_cast<QSGTransformNode*>(root->firstChild());
+    recentT = static_cast<QSGTransformNode*>(root->firstChild());
+    recentClip = static_cast<QSGClipNode*>(recentT->firstChild());
+    liveT = static_cast<QSGTransformNode*>(recentT->nextSibling());
     overlayT = static_cast<QSGTransformNode*>(liveT->nextSibling());
     liveClip = static_cast<QSGClipNode*>(liveT->firstChild());
     liveGlow = static_cast<QSGGeometryNode*>(liveClip->firstChild());
@@ -3864,6 +4179,42 @@ QSGNode* InkCanvas::updateLiveNode(QSGNode* old) {
   QMatrix4x4 m;
   m.translate(float(o.x()), float(o.y()));
   m.scale(float(m_zoom));
+
+  // The strokes just written (see settleRecent), in their page's place.
+  {
+    int pi = -1;
+    if (m_ed && m_ed->active >= 0 && m_ed->active < int(m_pages.size())) pi = m_ed->active;
+    if (m_recentShown != m_recentRev) {
+      m_recentShown = m_recentRev;
+      while (QSGNode* c = recentClip->firstChild()) recentClip->removeChildNode(c);
+      if (pi >= 0)
+        for (auto& it : m_pages[size_t(pi)].items) {
+          if (!it->recent || !it->verts || it->verts->empty()) continue;
+          if (!it->node) {
+            auto* t = new QSGTransformNode;
+            t->appendChildNode(meshNode(*it->verts, it->color));
+            it->node = t;
+          }
+          if (it->node->parent()) it->node->parent()->removeChildNode(it->node);
+          recentClip->appendChildNode(it->node);
+        }
+    }
+    if (pi >= 0 && recentClip->firstChild()) {
+      const Page& pg = m_pages[size_t(pi)];
+      QMatrix4x4 rm = m;
+      rm.translate((m_maxPageW - pg.w) / 2, pg.top);
+      if (recentT->matrix() != rm) {
+        recentT->setMatrix(rm);
+        recentT->markDirty(QSGNode::DirtyMatrix);
+      }
+      const QRectF clip(0, 0, pg.w, pg.h);
+      if (recentClip->clipRect() != clip) {
+        recentClip->setClipRect(clip);
+        QSGGeometry::updateRectGeometry(recentClip->geometry(), clip);
+        recentClip->markDirty(QSGNode::DirtyGeometry);
+      }
+    }
+  }
 
   // The stroke being written.
   if (m_liveChanged) {

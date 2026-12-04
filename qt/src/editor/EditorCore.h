@@ -155,6 +155,12 @@ public:
   StoreChanges changesToStore(int i);
   /// Page `i` was saved as it is now.
   void markStored(int i);
+  /// Page `i`'s elements, read from the store elsewhere (on a worker thread):
+  /// taken as they are, if the page hasn't been read here meanwhile. False if not taken.
+  bool adoptPage(int i, Els els);
+  /// Lets go of page `i`'s elements (read again when asked for), unless it's
+  /// the page being worked on or has something unsaved. False if it stays.
+  bool unloadPage(int i);
   /// Before a change made from outside (the daftar): one undo step.
   void snapshot();
   /// After it: the page is saved and redrawn.

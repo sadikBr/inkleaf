@@ -38,6 +38,9 @@ public:
   Q_INVOKABLE void cancelAsk(int id);
   /// The same from C++: the answer as JSON, `error` set on failure.
   QJsonValue callJson(const QString& cmd, const QJsonObject& args, QString* error = nullptr, const QByteArray& bytes = {});
+  /// A command that only reads (elements, pages…), from any thread: touches
+  /// nothing of this object but the core itself. `ok` false on failure.
+  QJsonValue readJson(const QString& cmd, const QJsonObject& args, bool* ok = nullptr) const;
   /// The answer's JSON text as it comes from the core (no parsing): for big answers.
   QByteArray callRaw(const QString& cmd, const QByteArray& argsJson, QString* error = nullptr);
   /// For commands that return a file (assetBytes, buildDocument, ...).

@@ -12,7 +12,10 @@ QtObject {
     /// The library was replaced (restore) or changed by sync.
     signal libraryReplaced()
     /// Saves the open notebook; returns its id (sync leaves it alone) or "".
-    property var prepare: function () { return "" }
+    property var prepare: function (quiet) { return "" }
+    /// Is something being written just now? (The timed sync waits for a pause.)
+    property var busy: function () { return false }
+    property Timer waitSync: Timer { interval: 12000; onTriggered: root.syncNow(false, true) }
 
     readonly property string repo: "sadikBr/inkleaf"
     readonly property string version: Qt.application.version
@@ -47,16 +50,24 @@ QtObject {
     function refreshSync() {
         InkleafCore.callAsync("syncStatus", {}, (s, err) => { if (!err) root.syncStatus = s })
     }
-    /** One sync now (quiet unless `manual`); skipped when not signed in. */
-    function syncNow(manual) {
+    /** One sync now (quiet unless `manual`); skipped when not signed in.
+     *  `timed`: the one made every so often, which waits for a pause in the
+     *  writing (it reads the whole notebook to send it). */
+    function syncNow(manual, timed) {
         if (syncing) return
         if (!syncStatus || !syncStatus.signedIn) {
             if (!syncStatus) refreshSync()
             return
         }
+        if (timed && !manual) {
+            let writing = false
+            try { writing = !!busy() } catch (e) {}
+            if (writing) { waitSync.restart(); return }
+        }
         syncing = true
         let open = ""
-        try { open = prepare() || "" } catch (e) {}
+        // (Quietly: a text box being typed in stays open.)
+        try { open = prepare(!manual) || "" } catch (e) {}
         InkleafCore.callAsync("syncNow", { open: open || null }, (r, err) => {
             root.syncing = false
             root.refreshSync()
@@ -332,7 +343,7 @@ QtObject {
 
     property list<QtObject> timers: [
         Timer { running: true; interval: 4000; onTriggered: root.syncNow(false) },
-        Timer { running: true; repeat: true; interval: 2 * 60000; onTriggered: root.syncNow(false) },
+        Timer { running: true; repeat: true; interval: 2 * 60000; onTriggered: root.syncNow(false, true) },
         Timer { running: true; interval: 20000; onTriggered: root.checkBackup() },
         Timer { running: true; repeat: true; interval: 30 * 60000; onTriggered: root.checkBackup() },
         Timer { running: true; interval: 1500; onTriggered: root.greetUpdate() },
