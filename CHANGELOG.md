@@ -5,6 +5,10 @@ Updates → What's new) and on its GitHub release. Keep them short, one line
 per change, written for the people using Inkleaf. A release needs its
 section here before it can be published (`scripts/check-version.py`).
 
+## 0.22.6
+
+- A hand resting on the screen no longer breaks the letter you're writing. When your palm touched down, shifted or lifted mid-stroke, the stroke was cut short (an "e" could come out as two dots) and the pen wrote nothing more until you lifted it; two points of a palm could even zoom the page. While the pen writes, touch is now left alone.
+
 ## 0.22.5
 
 - Writing keeps up with the pen on full pages, in long notebooks and through long sessions. The stroke you're writing, and the ones just written, are drawn on their own, so finishing a stroke no longer waits on all the ink already there; a change to one page no longer sends every page's ink to the graphics card again; and a save writes only what changed (it wrote the whole page again, pictures and all, at every pause).

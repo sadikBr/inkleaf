@@ -3348,6 +3348,13 @@ void InkCanvas::press(QPointF s, float pressure, bool stylus, const QString& too
       if (tracePress && t.nsecsElapsed() > 3e6) qInfo("press %.1f ms", t.nsecsElapsed() / 1e6);
     }
   } pressDone{pressTimer};
+  // A stroke still open (its lift never came through): finished as it is,
+  // first. (Else the editor was left mid-stroke, and the next one carried on
+  // from it, from wherever it had stopped.)
+  if (m_g.kind == Gesture::Draw || m_g.kind == Gesture::Core) {
+    flushPendingMove();
+    release();
+  }
   m_lastInputMs = nowMs();
   m_scrollGlide.stop();
   m_g = Gesture();
@@ -3725,6 +3732,9 @@ void InkCanvas::mousePressEvent(QMouseEvent* e) {
     press(pen.local, pen.pressure, true, pen.override, false, pen.mods);
     return;
   }
+  // Not the pen, while the pen writes (a touch Qt made a mouse press of, a
+  // mouse bumped): the pen's stroke goes on.
+  if (m_g.stylus && m_g.kind != Gesture::None) return;
   forceActiveFocus();
   if (e->button() == Qt::MiddleButton || e->button() == Qt::RightButton) {
     m_g = Gesture();
@@ -3840,6 +3850,19 @@ void InkCanvas::wheelEvent(QWheelEvent* e) {
 void InkCanvas::touchEvent(QTouchEvent* e) {
   const auto& pts = e->points();
   trackFingerTap(e);
+  // The hand resting on the screen while the pen writes. A touch that
+  // starts while the pen is on the paper, or just after it (with palm
+  // rejection on), is let be until all of it lifts: it never ends, cancels,
+  // adds to or zooms away from the pen's stroke. (Its landing reset the
+  // stroke and its lifting ended it, mid-letter: what was left of the
+  // letter was a dot, and the pen wrote nothing more until it lifted.)
+  const bool penWriting = m_g.stylus && m_g.kind != Gesture::None;
+  if (e->type() == QEvent::TouchBegin) m_palmTouch = penWriting || (m_palmRejection && nowMs() - m_lastPenMs < 1500);
+  if (m_palmTouch || penWriting) {
+    if (e->type() == QEvent::TouchEnd || e->type() == QEvent::TouchCancel) m_palmTouch = false;
+    e->accept();
+    return;
+  }
   if (pts.size() >= 2) {
     // Two fingers: pinch to zoom and move (a second finger cancels a touch stroke).
     if (m_g.kind == Gesture::Draw || m_g.kind == Gesture::Core) {
@@ -3869,8 +3892,8 @@ void InkCanvas::touchEvent(QTouchEvent* e) {
   if (pts.isEmpty()) return;
   const QEventPoint& p = pts[0];
   if (p.state() == QEventPoint::Pressed) {
+    // (A finger landing just after the pen is a palm: let be, above.)
     if (m_palmRejection && nowMs() - m_lastPenMs < 1500) {
-      m_g = Gesture();
       e->accept();
       return;
     }

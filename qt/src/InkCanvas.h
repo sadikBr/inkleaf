@@ -607,6 +607,8 @@ private:
   bool m_eraserEndOn = true;
   QString m_sideButton = "eraser";
   bool m_palmRejection = true;
+  /// The touch going on is a hand resting on the screen (see touchEvent): let be until it lifts.
+  bool m_palmTouch = false;
   bool m_scratchOut = true;
   bool m_fingerTaps = true;
   bool m_growable = false;
