@@ -129,6 +129,26 @@ Rectangle {
         onAccepted: root.activeCanvas.insertImage(selectedFile.toString())
     }
     PopupMenu { id: menu }
+    // Paste: what it would put down, as a menu item (none when there's nothing to paste).
+    function pasteItem(view, action) {
+        const info = view.pasteInfo() || {}
+        if (!info.kind) return null
+        const n = info.count || 0
+        const sub = info.kind === "picture" ? "The picture you copied"
+                  : info.kind === "text" ? "The text you copied"
+                  : n === 1 ? "The thing you copied" : "The " + n + " things you copied"
+        return { icon: "paste", label: "Paste", sub: sub, key: "Ctrl+V", action: action }
+    }
+    /// A tap with the selection tool on blank paper (`view`'s x, y): offer to paste there.
+    function offerPaste(view, x, y) {
+        const item = pasteItem(view, () => view.pasteAt(x, y))
+        if (!item) return
+        const p = view.mapToItem(root, x, y)
+        pasteSpot.x = p.x
+        pasteSpot.y = p.y
+        menu.show(pasteSpot, [item], 240)
+    }
+    Item { id: pasteSpot; width: 1; height: 1 }
     PresentWindow { id: presenter; canvas: root.mainCanvas; onVisibleChanged: if (!visible) blank = false }
     function togglePresenting() {
         if (presenter.visible) presenter.close()
@@ -516,6 +536,7 @@ Rectangle {
                             onHoveredChanged: if (!hovered) tipDismissed = false
                             ToolTip.text: "Insert a picture, a table, a graph, one of your pieces or a page"
                             onClicked: menu.show(root.anchorFor(insertBtn), [
+                                root.pasteItem(root.activeCanvas, () => root.activeCanvas.paste()),
                                 { icon: "image", label: "Image", sub: "A picture from your files", action: () => imageDialog.open() },
                                 { icon: "table", label: "Table", sub: "Rows and columns to type or write in", action: () => tablePicker.show(root.anchorFor(insertBtn)) },
                             { icon: "graph", label: "Graph", sub: "Plot functions, as you'd write them", action: () => graphDialog.show(null, false) },
@@ -524,7 +545,7 @@ Rectangle {
                                 root.activeCanvas.contentsPageIndex() >= 0
                                     ? { icon: "contents", label: "Update the contents page", sub: "Its headings and page numbers, as they are now", action: () => { root.activeCanvas.insertContentsPage(); root.notify("Contents page updated", false) } }
                                     : { icon: "contents", label: "Contents page", sub: "Your headings and chapters, each a link", action: () => root.activeCanvas.insertContentsPage() }
-                            ])
+                            ].filter(i => !!i))
                             background: Rectangle {
                                 antialiasing: true
                                 radius: Theme.radius
@@ -757,6 +778,7 @@ Rectangle {
                     fingerTaps: AppSettings.store.fingerTaps
                     onScratchedOut: scratchNotice.show(this)
                     onFingerTapped: redo => Notice.post(redo ? "Redone" : "Undone", false, { icon: redo ? "redo" : "undo" })
+                    onPasteOffered: (x, y) => root.offerPaste(this, x, y)
                     onFitToggled: fit => Notice.post(fit === "page" ? "Whole page" : "Page width", false, { icon: "fit" })
                     penCursor: AppSettings.store.penCursor
                     property bool penSeen: false
@@ -1344,7 +1366,7 @@ Rectangle {
     // listed twice is ambiguous to Qt (it ignores the press).
     Shortcut { sequences: ["Ctrl+Shift+Z", "Ctrl+Y"]; enabled: !root.typing; onActivated: root.activeCanvas.redo(); onActivatedAmbiguously: root.activeCanvas.redo() }
     Shortcut { sequences: [StandardKey.Copy]; enabled: !root.typing; onActivated: { const n = root.activeCanvas.copySelection(); if (n) root.notify("Copied " + n + " item" + (n > 1 ? "s" : ""), false) } }
-    Shortcut { sequences: [StandardKey.Cut]; enabled: !root.typing; onActivated: root.activeCanvas.cutSelection() }
+    Shortcut { sequences: [StandardKey.Cut]; enabled: !root.typing; onActivated: { const n = root.activeCanvas.cutSelection(); if (n) root.notify("Cut " + n + " item" + (n > 1 ? "s" : ""), false) } }
     Shortcut { sequences: [StandardKey.Paste]; enabled: !root.typing; onActivated: root.activeCanvas.paste() }
     Shortcut { sequence: "Ctrl+D"; enabled: !root.typing; onActivated: root.activeCanvas.duplicateSelection() }
     Shortcut { sequences: [StandardKey.SelectAll]; enabled: !root.typing; onActivated: root.activeCanvas.selectAll() }

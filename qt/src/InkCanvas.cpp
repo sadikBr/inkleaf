@@ -18,6 +18,8 @@
 #include "daftar/DaftarEditor.h"
 
 #include <QBuffer>
+#include <QClipboard>
+#include <QMimeData>
 #include <QCursor>
 #include <QFile>
 #include <QImageReader>
@@ -2152,17 +2154,212 @@ void InkCanvas::duplicateSelection() {
   if (m_ed) m_ed->duplicateSelection();
   afterCore();
 }
-int InkCanvas::copySelection() { return m_ed ? m_ed->copySelection() : 0; }
+// --- copy and paste ----------------------------------------------------------------------
+//
+// What's copied is kept in the app (every page view shares it) and also put
+// on the system clipboard: as Inkleaf's own things (another Inkleaf window,
+// or after a restart, pastes them as they were) and as a picture (any other
+// app pastes that). A paste takes the newest of the two: a picture or text
+// copied in another app since, or else what was copied here.
+namespace {
+constexpr char kPieceMime[] = "application/x-inkleaf-piece";
+/// The system clipboard has something from another app, newer than what was copied here.
+bool g_systemNewer = false;
+void watchClipboard() {
+  static const bool once = [] {
+    QObject::connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, [] {
+      const QMimeData* md = QGuiApplication::clipboard()->mimeData();
+      g_systemNewer = !md || !md->hasFormat(kPieceMime);
+    });
+    return true;
+  }();
+  (void)once;
+}
+/// A picture of a piece for other apps: its things on white (a see-through
+/// picture comes out black behind black ink in some), twice the page's size.
+QImage piecePicture(const QJsonObject& piece) {
+  const double w = piece["width"].toDouble(), h = piece["height"].toDouble();
+  if (w <= 0 || h <= 0) return {};
+  const double pad = 12;
+  const double scale = std::min(2.0, 3000.0 / std::max(w, h));
+  QImage ink = draw::elementsImage(piece["elements"].toArray(), scale, QRectF(-pad, -pad, w + 2 * pad, h + 2 * pad));
+  if (ink.isNull()) return {};
+  QImage out(ink.size(), QImage::Format_RGB32);
+  out.fill(Qt::white);
+  QPainter painter(&out);
+  painter.drawImage(0, 0, ink);
+  painter.end();
+  return out;
+}
+/// What Inkleaf puts on the clipboard: its things, and a picture of them
+/// drawn only if another app asks for it (a whole page's worth takes a while).
+class PieceMime : public QMimeData {
+public:
+  explicit PieceMime(QJsonObject piece) : m_piece(std::move(piece)) { setData(kPieceMime, QJsonDocument(m_piece).toJson(QJsonDocument::Compact)); }
+  QStringList formats() const override { return {QString::fromLatin1(kPieceMime), QStringLiteral("application/x-qt-image"), QStringLiteral("image/png")}; }
+  bool hasFormat(const QString& mime) const override { return formats().contains(mime); }
+
+protected:
+  QVariant retrieveData(const QString& mime, QMetaType type) const override {
+    if (mime == QLatin1String(kPieceMime)) return QMimeData::retrieveData(mime, type);
+    if (m_picture.isNull()) m_picture = piecePicture(m_piece);
+    if (mime == QLatin1String("image/png")) {
+      QByteArray bytes;
+      QBuffer buf(&bytes);
+      buf.open(QIODevice::WriteOnly);
+      m_picture.save(&buf, "PNG");
+      return bytes;
+    }
+    return m_picture;
+  }
+
+private:
+  QJsonObject m_piece;
+  mutable QImage m_picture;
+};
+/// The first picture file among copied files (copied in a file manager, or a picture another app shared).
+QString copiedPictureFile(const QMimeData* md) {
+  if (!md || !md->hasUrls()) return {};
+  for (const QUrl& u : md->urls()) {
+    // (On Android, a picture another app copied comes as a content:// link, which Qt opens as a file.)
+    const QString path = u.isLocalFile() ? u.toLocalFile() : u.scheme() == QLatin1String("content") ? u.toString() : QString();
+    if (!path.isEmpty() && !QImageReader::imageFormat(path).isEmpty()) return path;
+  }
+  return {};
+}
+}  // namespace
+
+int InkCanvas::copySelection() {
+  if (!m_ed) return 0;
+  watchClipboard();
+  const int n = m_ed->copySelection();
+  if (!n) return 0;
+  QJsonObject piece = ed::EditorCore::clipboardPiece();
+  const int pi = activePage();
+  if (pi >= 0 && pi < int(m_pages.size())) piece["page"] = m_pages[size_t(pi)].id;
+  QGuiApplication::clipboard()->setMimeData(new PieceMime(piece));
+  g_systemNewer = false;
+  // (A new copy: its first paste goes next to it again.)
+  m_lastPaste = {};
+  return n;
+}
+
 int InkCanvas::cutSelection() {
-  const int n = m_ed ? m_ed->cutSelection() : 0;
+  const int n = copySelection();
+  if (n && m_ed) m_ed->deleteSelection();
   afterCore();
   return n;
 }
-int InkCanvas::paste() {
-  const int n = m_ed ? m_ed->pasteClipboard() : 0;
-  if (n) setTool("lasso");
+
+int InkCanvas::paste() { return pasteInto(currentPage(), nullptr); }
+
+int InkCanvas::pasteAt(qreal x, qreal y) {
+  int pi = pageAt(QPointF(x, y));
+  if (pi < 0) pi = pageNear(QPointF(x, y), 160);
+  if (pi < 0) return 0;
+  const QPointF at = toPageOf(pi, QPointF(x, y));
+  return pasteInto(pi, &at);
+}
+
+QVariantMap InkCanvas::pasteInfo() const {
+  watchClipboard();
+  const QMimeData* md = QGuiApplication::clipboard()->mimeData();
+  if (md && md->hasFormat(kPieceMime)) {
+    const int n = int(QJsonDocument::fromJson(md->data(kPieceMime)).object()["elements"].toArray().size());
+    if (n) return {{"kind", "ink"}, {"count", n}};
+  }
+  const QJsonObject piece = ed::EditorCore::clipboardPiece();
+  if (md && (g_systemNewer || piece.isEmpty())) {
+    if (md->hasImage() || !copiedPictureFile(md).isEmpty()) return {{"kind", "picture"}, {"count", 1}};
+    if (md->hasText() && !md->text().trimmed().isEmpty()) return {{"kind", "text"}, {"count", 1}};
+  }
+  if (!piece.isEmpty()) return {{"kind", "ink"}, {"count", piece["elements"].toArray().size()}};
+  return {};
+}
+
+int InkCanvas::pasteInto(int pi, const QPointF* at) {
+  if (!m_ed || m_readOnly || pi < 0 || pi >= int(m_pages.size())) return 0;
+  watchClipboard();
+  finishEdit();
+  const Page& pg = m_pages[size_t(pi)];
+  const double pw = pg.w, ph = pg.h;
+  const QMimeData* md = QGuiApplication::clipboard()->mimeData();
+  // Where things go when no place was given: the middle of the view (on this page).
+  const QPointF viewMid = toPageOf(pi, QPointF(width() / 2, height() / 2));
+  const QPointF mid = at ? *at : QPointF(std::clamp(viewMid.x(), 0.0, pw), std::clamp(viewMid.y(), 0.0, ph));
+
+  QJsonObject piece;
+  if (md && md->hasFormat(kPieceMime)) piece = QJsonDocument::fromJson(md->data(kPieceMime)).object();
+  if (piece.isEmpty() && md && (g_systemNewer || ed::EditorCore::clipboardPiece().isEmpty())) {
+    // Copied in another app: a picture, a picture file, or text.
+    QImage img;
+    QByteArray bytes;
+    QString mime = "image/png";
+    if (const QString file = copiedPictureFile(md); !file.isEmpty()) {
+      QFile f(file);
+      if (f.open(QIODevice::ReadOnly) && f.size() <= 15 * 1024 * 1024) bytes = f.readAll();
+      if (!img.loadFromData(bytes)) bytes.clear();
+      const QByteArray fmt = QImageReader::imageFormat(file);
+      if (fmt == "jpeg" || fmt == "jpg") mime = "image/jpeg";
+      else if (fmt == "gif") mime = "image/gif";
+      else if (fmt == "webp") mime = "image/webp";
+    } else if (md->hasImage()) {
+      img = qvariant_cast<QImage>(md->imageData());
+      if (!img.isNull()) {
+        QBuffer buf(&bytes);
+        buf.open(QIODevice::WriteOnly);
+        img.save(&buf, "PNG");
+      }
+    }
+    if (!img.isNull() && !bytes.isEmpty()) {
+      const QByteArray stored = draw::storablePicture(bytes, img, mime);
+      const QString src = "data:" + mime + ";base64," + QString::fromLatin1(stored.toBase64());
+      m_ed->activate(pi);
+      setTool("lasso");
+      m_ed->insertImage(src, img.width(), img.height(), mid.x(), mid.y());
+      afterCore();
+      return 1;
+    }
+    if (md->hasText() && !md->text().trimmed().isEmpty()) {
+      const QString text = md->text().trimmed();
+      const double w = std::min(pw * 0.6, std::max(240.0, pw - mid.x() - 24));
+      m_ed->activate(pi);
+      setTool("lasso");
+      m_ed->insertText(text, at ? mid.x() : mid.x() - w / 2, mid.y(), w);
+      afterCore();
+      return 1;
+    }
+  }
+  if (piece.isEmpty()) piece = ed::EditorCore::clipboardPiece();
+  const QJsonArray els = piece["elements"].toArray();
+  if (els.isEmpty()) {
+    emit message("Nothing to paste: select something and copy it first", false);
+    return 0;
+  }
+  const double w = piece["width"].toDouble(), h = piece["height"].toDouble();
+  QPointF to;
+  if (at) {
+    to = *at - QPointF(w / 2, h / 2);
+  } else {
+    // Next to where it was, when that's in view; else the middle of the view.
+    const QRectF view(toPageOf(pi, QPointF(0, 0)), toPageOf(pi, QPointF(width(), height())));
+    const QPointF beside(piece["x"].toDouble() + 24, piece["y"].toDouble() + 24);
+    const bool samePage = piece["page"].toString() == pg.id || (piece["page"].isUndefined() && pi == activePage());
+    to = samePage && view.contains(QRectF(beside, QSizeF(w, h)).center()) ? beside : mid - QPointF(w / 2, h / 2);
+    // Pasted again: a step on from the last one (not on top of it).
+    if (m_lastPaste.page == pi && std::abs(m_lastPaste.box.width() - w) < 0.5 && std::abs(m_lastPaste.box.height() - h) < 0.5 &&
+        QLineF(m_lastPaste.box.topLeft(), to).length() < 24 * 4)
+      to = m_lastPaste.box.topLeft() + QPointF(24, 24);
+  }
+  // On the paper.
+  to.setX(std::clamp(to.x(), 0.0, std::max(0.0, pw - w)));
+  to.setY(std::clamp(to.y(), 0.0, std::max(0.0, ph - h)));
+  m_ed->activate(pi);
+  setTool("lasso");
+  m_ed->insertPiece(els, to.x(), to.y());
+  m_lastPaste = {pi, QRectF(to, QSizeF(w, h))};
   afterCore();
-  return n;
+  return int(els.size());
 }
 void InkCanvas::selectAll() {
   setTool("lasso");
@@ -3371,6 +3568,8 @@ void InkCanvas::press(QPointF s, float pressure, bool stylus, const QString& too
   m_g.lastScreen = s;
   m_g.touch = touch;
   m_g.stylus = stylus;
+  m_g.tapStart = s;
+  m_g.hadSelection = m_ed->selectionBounds().has_value();
   if (tool == "hand" || navigatesOnly(stylus)) {
     m_g.kind = Gesture::Pan;
     setCursor(Qt::ClosedHandCursor);
@@ -3460,6 +3659,7 @@ void InkCanvas::drag(QPointF s, float pressure, bool stylus, Qt::KeyboardModifie
     if (m_g.kind != Gesture::None && m_lastDragMs >= m_lastInputMs && now - m_lastDragMs > 50) qInfo("pen gap %.0f ms", now - m_lastDragMs);
     m_lastDragMs = now;
   }
+  if (!m_g.moved && QLineF(m_g.tapStart, s).length() >= 6) m_g.moved = true;
   // Moved: not the tap that closes the drawer, a stroke.
   if (m_dismissing && QLineF(m_dismissFrom, s).length() >= 6) m_dismissing = false;
   // Moved: not a hold on ink.
@@ -3617,6 +3817,9 @@ void InkCanvas::release() {
     emit laserChanged();
     return;
   }
+  // A tap with the selection tool on blank paper, nothing selected: paste there?
+  const bool pasteTap = k == Gesture::Core && m_tool == "lasso" && !m_g.moved && !m_g.hadSelection && !m_dismissing && !m_readOnly;
+  const QPointF tapAt = m_g.tapStart;
   if ((k == Gesture::Core || k == Gesture::Draw) && m_ed) {
     // The tap that closed the drawer: not a dot, not a new text box.
     if (m_dismissing) m_ed->cancel();
@@ -3626,6 +3829,7 @@ void InkCanvas::release() {
   m_g = Gesture();
   m_liveChanged = true;
   afterCore();
+  if (pasteTap && m_ed && !m_ed->selectionBounds() && !pasteInfo().isEmpty()) emit pasteOffered(tapAt.x(), tapAt.y());
   if (k == Gesture::Draw) emit liveInkChanged();
   if (m_growable) QTimer::singleShot(0, this, &InkCanvas::growIfNeeded);
 }

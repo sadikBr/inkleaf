@@ -5,6 +5,12 @@ Updates → What's new) and on its GitHub release. Keep them short, one line
 per change, written for the people using Inkleaf. A release needs its
 section here before it can be published (`scripts/check-version.py`).
 
+## 0.22.7
+
+- Copy and paste work as you'd expect. What you paste goes on the page you're looking at (next to what you copied when that's in view, else in the middle of the screen); it used to go on the last page you wrote on, often out of sight. Pasting again puts each copy a step further on instead of exactly on top of the last.
+- Paste without a keyboard: with the selection tool, tap blank paper and a Paste button appears there. Paste is also at the top of the Insert menu, and Cut sits beside Copy in the selection's menu.
+- Pictures and text copied in other apps (a screenshot, a photo, a web page's text, a picture file) paste onto the page, and what you copy in Inkleaf pastes into other apps as a picture.
+
 ## 0.22.6
 
 - A hand resting on the screen no longer breaks the letter you're writing. When your palm touched down, shifted or lifted mid-stroke, the stroke was cut short (an "e" could come out as two dots) and the pen wrote nothing more until you lifted it; two points of a palm could even zoom the page. While the pen writes, touch is now left alone.

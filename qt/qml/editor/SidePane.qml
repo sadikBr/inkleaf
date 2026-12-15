@@ -107,6 +107,7 @@ Rectangle {
                 onFingerTapped: redo => Notice.post(redo ? "Redone" : "Undone", false, { icon: redo ? "redo" : "undo" })
                 penCursor: AppSettings.store.penCursor
                 onMessage: (text, error) => root.notify(text, error)
+                onPasteOffered: (x, y) => root.editor.offerPaste(view, x, y)
                 onToolChanged: if (tool !== root.prefs.store.tool) root.prefs.store.tool = tool
                 // Fits the page to its width once it has one (and when it changes).
                 onWidthChanged: fitSoon.restart()

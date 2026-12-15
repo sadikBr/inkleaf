@@ -338,7 +338,8 @@ Item {
             tip: "More"
             onClicked: menu.show(moreBtn, [
                 { icon: "copy", label: "Duplicate", key: "Ctrl+D", action: () => root.canvas.duplicateSelection() },
-                { icon: "page", label: "Copy", key: "Ctrl+C", action: () => root.canvas.copySelection() },
+                { icon: "page", label: "Copy", key: "Ctrl+C", action: () => { const n = root.canvas.copySelection(); if (n) Notice.post("Copied " + n + " item" + (n > 1 ? "s" : "") + ": tap the paper with the selection tool to paste", false, { icon: "page" }) } },
+                { icon: "cut", label: "Cut", key: "Ctrl+X", action: () => { const n = root.canvas.cutSelection(); if (n) Notice.post("Cut " + n + " item" + (n > 1 ? "s" : "") + ": tap the paper with the selection tool to paste", false, { icon: "page" }) } },
                 { icon: "stack", label: "Save to my pieces", action: () => root.savePieceRequested() },
                 { icon: "download", label: "Export the selection…", action: () => root.exportRequested() }
             ], 240)

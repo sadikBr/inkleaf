@@ -1825,21 +1825,31 @@ std::vector<El>& EditorCore::clipboard() {
   return shared;
 }
 
-QJsonObject EditorCore::selectionAsPiece() {
-  const Els sel = selected().list;
-  if (sel.empty()) return {};
+namespace {
+/// Things as a piece: each relative to their box's corner, in drawing order, without ids.
+QJsonObject pieceOf(std::vector<El> items) {
+  if (items.empty()) return {};
+  std::sort(items.begin(), items.end(), [](const El& a, const El& b) { return a.z < b.z; });
   std::vector<Rect> rs;
-  for (const ElPtr& el : sel) rs.push_back(boxOfEl(*el));
+  for (const El& el : items) rs.push_back(boxOfEl(el));
   const Rect box = *unionRects(rs);
   QJsonArray els;
-  for (const ElPtr& el : sel) {
-    El c = translate(*el, -box.x, -box.y);
-    QJsonObject o = c.toJson();
+  for (const El& el : items) {
+    QJsonObject o = translate(el, -box.x, -box.y).toJson();
     o.remove("id");
     els.append(o);
   }
-  return {{"elements", els}, {"width", box.w}, {"height", box.h}};
+  return {{"elements", els}, {"width", box.w}, {"height", box.h}, {"x", box.x}, {"y", box.y}};
 }
+}  // namespace
+
+QJsonObject EditorCore::selectionAsPiece() {
+  std::vector<El> items;
+  for (const ElPtr& el : selected().list) items.push_back(*el);
+  return pieceOf(std::move(items));
+}
+
+QJsonObject EditorCore::clipboardPiece() { return pieceOf(clipboard()); }
 
 void EditorCore::insertPiece(const QJsonArray& els, double x, double y) {
   if (els.isEmpty()) return;

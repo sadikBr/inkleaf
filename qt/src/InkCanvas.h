@@ -195,7 +195,16 @@ public:
   Q_INVOKABLE void duplicateSelection();
   Q_INVOKABLE int copySelection();
   Q_INVOKABLE int cutSelection();
+  /// Pastes on the page in view: what was copied in Inkleaf (next to where
+  /// it was, when that's in view, else in the middle of the view; again and
+  /// again, each a step further on), or a picture or text copied in another
+  /// app. How many things were put on the page (0: nothing to paste).
   Q_INVOKABLE int paste();
+  /// The same, centred on (x, y) in this item.
+  Q_INVOKABLE int pasteAt(qreal x, qreal y);
+  /// What a paste would put down: {kind: "ink" (Inkleaf's things, `count` of
+  /// them), "picture" or "text"}; empty when there's nothing.
+  Q_INVOKABLE QVariantMap pasteInfo() const;
   Q_INVOKABLE void selectAll();
   Q_INVOKABLE void clearSelection();
   Q_INVOKABLE void recolorSelection(const QString& color);
@@ -406,6 +415,8 @@ signals:
   void liveInkChanged();
   /// Something was selected by a tap, a hold or a right-click (not with the lasso).
   void selectedByTap();
+  /// A tap with the selection tool on blank paper, with something to paste: offer to paste it there (this item's coordinates).
+  void pasteOffered(qreal x, qreal y);
   /// What a gesture shows over the page changed (gestureRev).
   void gestureShown();
   void scrollSpeedChanged();
@@ -530,7 +541,16 @@ private:
     float tapPressure = 0.5f;
     Qt::KeyboardModifiers tapMods;
     bool rightClick = false;
+    // Moved since the press (6 px); something was selected at the press.
+    bool moved = false;
+    bool hadSelection = false;
   };
+  int pasteInto(int page, const QPointF* at);
+  /// Where the last paste went (repeated pastes step on from it).
+  struct LastPaste {
+    int page = -1;
+    QRectF box;
+  } m_lastPaste;
   /// Press and hold still on ink: that word is selected (`m_holdIds`, page `m_holdPage`).
   QTimer m_holdSelect;
   /// Press and hold the pen still on blank paper: a point (a dot named A, B, C…).

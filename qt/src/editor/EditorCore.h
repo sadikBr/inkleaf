@@ -211,6 +211,10 @@ public:
   int copySelection();
   int cutSelection();
   int pasteClipboard();
+  /// What was copied, as a piece: {elements (each relative to the piece's
+  /// corner, without ids), width, height, x, y (where it was on its page)}.
+  /// Empty when nothing has been copied.
+  static QJsonObject clipboardPiece();
   void duplicateSelection();
   void insertImage(const QString& src, double naturalW, double naturalH, double cx, double cy);
   /// A text box with `value` at (x, y) on the active page (`w` wide), selected.

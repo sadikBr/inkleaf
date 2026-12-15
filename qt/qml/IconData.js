@@ -62,6 +62,8 @@ var paths = {
  "page": "<path d=\"M6 3h9l4 4v14H6z\"/><path d=\"M14 3v5h5\"/>",
  "download": "<path d=\"M12 4v11M7 10l5 5 5-5M5 20h14\"/>",
  "copy": "<rect x=\"8\" y=\"8\" width=\"12\" height=\"12\" rx=\"2\"/><path d=\"M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3\"/>",
+ "cut": "<circle cx=\"6.5\" cy=\"17.5\" r=\"2.5\"/><circle cx=\"17.5\" cy=\"17.5\" r=\"2.5\"/><path d=\"M8.4 15.8L18 4M15.6 15.8L6 4\"/>",
+ "paste": "<rect x=\"5\" y=\"5\" width=\"14\" height=\"16\" rx=\"2\"/><path d=\"M9 5V4a1 1 0 011-1h4a1 1 0 011 1v1a1 1 0 01-1 1h-4a1 1 0 01-1-1z\"/><path d=\"M9 11h6M9 15h4\"/>",
  "up": "<path d=\"M6 15l6-6 6 6\"/>",
  "down": "<path d=\"M6 9l6 6 6-6\"/>",
  "moon": "<path d=\"M20 14.5A8 8 0 019.5 4 8 8 0 1020 14.5z\"/>",
