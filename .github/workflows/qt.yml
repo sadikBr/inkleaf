@@ -62,6 +62,7 @@ jobs:
       - name: The C++ code's own tests
         env:
           QT_QPA_PLATFORM: offscreen
+          INKLEAF_TEST_LOG: "1"
         run: ./build/qt/inkleaf --self-test
       - name: Same results as recorded (qt/tests/golden)
         if: success() || failure()

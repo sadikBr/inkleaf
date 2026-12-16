@@ -21,8 +21,11 @@ void fail(const char* file, int line, const QString& what) {
 
 int runAll() {
   int failedTests = 0;
+  // INKLEAF_TEST_LOG: each test's name as it starts (a crash then names its test).
+  const bool log = qEnvironmentVariableIsSet("INKLEAF_TEST_LOG");
   for (const Test& t : registry()) {
     g_current = &t;
+    if (log) qInfo().noquote() << QString("· %1 / %2").arg(t.group, t.name);
     const int before = g_failures;
     t.run();
     if (g_failures != before) ++failedTests;

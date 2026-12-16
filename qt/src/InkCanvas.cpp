@@ -4222,6 +4222,16 @@ QSGNode* InkCanvas::updatePagesNode(QSGNode* old) {
       paper->setOwnsTexture(true);
       paper->setRect(QRectF(0, 0, pg.w, pg.h));
       paper->setFiltering(QSGTexture::Linear);
+      // Its picture before it joins the scene (Qt's software renderer reads
+      // an image node's picture the moment it's added); until the page's
+      // own picture is ready, the paper colour.
+      if (pg.paperImg.isNull()) {
+        QImage fill(1, 1, QImage::Format_ARGB32_Premultiplied);
+        fill.fill(Canvas::parseColor(pg.paper));
+        paper->setTexture(win->createTextureFromImage(fill));
+      } else {
+        paper->setTexture(win->createTextureFromImage(pg.paperImg));
+      }
       t->appendChildNode(paper);
       auto* detail = new QSGNode;  // holds the sharper part's image node, when there is one
       t->appendChildNode(detail);
@@ -4232,14 +4242,8 @@ QSGNode* InkCanvas::updatePagesNode(QSGNode* old) {
       auto* mask = new QSGNode;
       t->appendChildNode(mask);
       m_nodes[i] = {0, t, paper, detail, nullptr, nullptr, items, mask};
-      pg.paperDirty = !pg.paperImg.isNull();
+      pg.paperDirty = false;
       pg.detailDirty = true;
-      // Until the picture is ready: the paper colour.
-      if (pg.paperImg.isNull()) {
-        QImage fill(1, 1, QImage::Format_ARGB32_Premultiplied);
-        fill.fill(Canvas::parseColor(pg.paper));
-        paper->setTexture(win->createTextureFromImage(fill));
-      }
     }
     m_rebuildAll = false;
   }
@@ -4310,6 +4314,8 @@ QSGNode* InkCanvas::updatePagesNode(QSGNode* old) {
           img->setFiltering(QSGTexture::Linear);
           img->setRect(it->rect);
           t->appendChildNode(img);
+          // (Its picture set below, before it joins the scene.)
+          it->imageDirty = true;
         }
         it->node = t;
       }
