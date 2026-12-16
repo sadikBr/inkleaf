@@ -10,6 +10,7 @@ section here before it can be published (`scripts/check-version.py`).
 - Copy and paste work as you'd expect. What you paste goes on the page you're looking at (next to what you copied when that's in view, else in the middle of the screen); it used to go on the last page you wrote on, often out of sight. Pasting again puts each copy a step further on instead of exactly on top of the last.
 - Paste without a keyboard: with the selection tool, tap blank paper and a Paste button appears there. Paste is also at the top of the Insert menu, and Cut sits beside Copy in the selection's menu.
 - Pictures and text copied in other apps (a screenshot, a photo, a web page's text, a picture file) paste onto the page, and what you copy in Inkleaf pastes into other apps as a picture.
+- Fixed a crash that could happen when adding a page on computers that draw without a graphics card.
 
 ## 0.22.6
 
