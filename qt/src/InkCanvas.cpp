@@ -5,6 +5,7 @@
 #include <QThreadPool>
 #include "draw/Strokes.h"
 #include "InkCanvas.h"
+#include "AppLog.h"
 #include <QGuiApplication>
 #include "FindText.h"
 #include "editor/Table.h"
@@ -230,6 +231,20 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
   connect(&m_prefetch, &QTimer::timeout, this, [this] {
     if (prefetchStep()) m_prefetch.start(15);
   });
+  // For the log's "held up" lines: what the page canvas was doing then.
+  applog::setContext([self = QPointer<InkCanvas>(this)] {
+    if (!self) return QString();
+    int built = 0;
+    size_t items = 0;
+    for (const Page& p : self->m_pages)
+      if (!p.items.empty()) ++built, items += p.items.size();
+    return QStringLiteral("%1, page %2 of %3, %4 pages drawn (%5 items)")
+        .arg(self->m_g.kind != Gesture::None ? QStringLiteral("pen down") : QStringLiteral("pen up"))
+        .arg(self->currentPage() + 1)
+        .arg(self->m_pages.size())
+        .arg(built)
+        .arg(items);
+  });
   // (INKLEAF_TRACE: every time this thread, the one the pen is read on, was held up.)
   if (qEnvironmentVariableIsSet("INKLEAF_TRACE")) {
     auto* beat = new QTimer(this);
@@ -374,6 +389,7 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
     // Held still with the pen where there's nothing: no dot of ink, a point.
     if (!m_ed || m_g.kind != Gesture::Draw || m_holdPage < 0) return;
     if (holdLate(m_holdPoint, kHoldPointMs)) return;
+    applog::note(QStringLiteral("pen held still: a point placed"));
     m_ed->cancel();
     m_g = Gesture();
     m_liveChanged = true;
@@ -852,6 +868,7 @@ void InkCanvas::loadNotebook() {
     pushToolState();
   }
   applyPages(pages);
+  if (!m_notebookId.isEmpty()) applog::note(QStringLiteral("notebook opened: %1 pages (memory in use: %2 MB)").arg(pages.size()).arg(applog::memoryMb()));
   if (width() > 0) fitWidth();
   m_rebuildAll = true;
   afterCore();
@@ -1095,6 +1112,7 @@ void InkCanvas::flush() {
       InkleafCore::instance()->callRaw(cmd, out, &err);
     }
     if (!err.isEmpty()) {
+      if (!m_saveFailing) applog::note(QStringLiteral("couldn't save page %1: %2").arg(i + 1).arg(err));
       // Kept, and tried again in a few seconds (said once, not every try).
       m_ed->markDirty(i);
       if (!m_saveFailing) emit message(QStringLiteral("Couldn't save page %1 (%2). Inkleaf keeps your changes and will keep trying.").arg(i + 1).arg(err), true);
@@ -1113,6 +1131,8 @@ void InkCanvas::flush() {
     if (!nothing) thumbnailSoon(m_pages[i].id);
   }
   if (trace) qInfo("save %.1f ms (%d elements, %.0f KB)", saveTimer.nsecsElapsed() / 1e6, changedEls, wrote / 1e3);
+  if (const double ms = saveTimer.nsecsElapsed() / 1e6; ms > 300)
+    applog::note(QStringLiteral("a slow save: %1 ms (%2 elements, %3 KB)").arg(qRound(ms)).arg(changedEls).arg(qRound(wrote / 1e3)));
 }
 
 void InkCanvas::askThumbnail(int i) {

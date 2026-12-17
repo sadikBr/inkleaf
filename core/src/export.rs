@@ -451,6 +451,37 @@ fn build_pptx(pages: &[ExportPage]) -> AppResult<Vec<u8>> {
     Ok(cursor.into_inner())
 }
 
+/// Every file directly in `dir` (the app's logs), as one zip, oldest name first.
+pub fn zip_folder(dir: &std::path::Path) -> AppResult<Vec<u8>> {
+    let mut files: Vec<std::path::PathBuf> = match std::fs::read_dir(dir) {
+        Ok(entries) => entries
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.is_file())
+            .collect(),
+        Err(_) => Vec::new(),
+    };
+    if files.is_empty() {
+        return Err(AppError::Invalid("There are no logs yet.".into()));
+    }
+    files.sort();
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for path in &files {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        zip.start_file(name, opts)
+            .map_err(|e| AppError::Invalid(format!("zip error: {e}")))?;
+        zip.write_all(&std::fs::read(path)?)?;
+    }
+    let cursor = zip
+        .finish()
+        .map_err(|e| AppError::Invalid(format!("zip error: {e}")))?;
+    Ok(cursor.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -460,6 +491,22 @@ mod tests {
     const JPEG_1X1: &str = "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=";
     // A valid 1x1 PNG.
     const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+    #[test]
+    fn a_folder_of_logs_zips_up() {
+        let dir = std::env::temp_dir().join(format!("inkleaf-logs-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("inkleaf.log"), b"now").unwrap();
+        std::fs::write(dir.join("inkleaf.1.log"), b"before").unwrap();
+        let bytes = zip_folder(&dir).unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        assert_eq!(zip.len(), 2);
+        let mut text = String::new();
+        zip.by_name("inkleaf.log").unwrap().read_to_string(&mut text).unwrap();
+        assert_eq!(text, "now");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(zip_folder(&dir).is_err());
+    }
 
     fn page(kind: &str, data: &str) -> ExportPage {
         ExportPage {

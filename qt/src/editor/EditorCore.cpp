@@ -12,6 +12,7 @@
 #include <unordered_map>
 
 #include "../Core.h"
+#include "../AppLog.h"
 #include "../Canvas.h"
 #include "../draw/Render.h"
 #include "../Ink.h"
@@ -1228,6 +1229,15 @@ void EditorCore::holdFired() {
   const P2 anchor{g.points.back()[0], g.points.back()[1]};
   g.held = Held{"transform", shape, anchor, pivotFor(*shape), anchor};
   g.draft = draft;
+  // (A stroke that became a shape without being meant to is what people report;
+  // "late" is how much later than due the timer came: the app held up.)
+  if (applog::on())
+    applog::note(QStringLiteral("stroke held: now a %1 (%2 points, still for %3 ms, timer %4 ms late%5)")
+                     .arg(shape->kind == Kind::Shape ? shape->shape.kind : QStringLiteral("symbol"))
+                     .arg(g.points.size())
+                     .arg(qRound(now - g.times.back()))
+                     .arg(qRound(now - g.times.back() - HOLD_MS))
+                     .arg(g.absorb.empty() ? QString() : QStringLiteral(", %1 strokes before joined").arg(g.absorb.size())));
   ++snapTicks;
   m_snapSig = draft ? draft->why + (draft->joinedEnd ? "|j" : "") : QString();
   armModeToggle();

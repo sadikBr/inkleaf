@@ -193,6 +193,8 @@ impl Core {
             "syncSignOut" => to(&self.sync.sign_out(db)?),
             "syncNow" => to(&self.sync.sync_now(db, a.opt_s("open").as_deref())?),
             "dataDir" => ok(json!(self.dir.to_string_lossy())),
+            // The app's logs (qt/src/AppLog), as one zip to send to whoever helps.
+            "zipLogs" => Ok(Answer::Bytes(export::zip_folder(&self.dir.join("logs"))?)),
             // passwords (encryption: core/src/lock.rs)
             "lockNotebook" => to(&db.lock_notebook(&a.s("id")?, &a.s("password")?)?),
             "lockFolder" => to(&db.lock_folder(&a.s("id")?, &a.s("password")?)?),

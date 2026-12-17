@@ -113,6 +113,7 @@ qt_add_executable(inkleaf
   src/ContentsPage.h src/ContentsPage.cpp
   src/FindText.h src/FindText.cpp
   src/Updater.h src/Updater.cpp
+  src/AppLog.h src/AppLog.cpp
   src/math/MathExpr.h src/math/MathExpr.cpp
   src/math/MathKit.h src/math/MathKit.cpp
   src/LaserTrail.h src/LaserTrail.cpp
@@ -286,7 +287,7 @@ endif()
 if(WIN32)
   target_compile_definitions(inkleaf PRIVATE _USE_MATH_DEFINES)  # M_PI
   target_sources(inkleaf PRIVATE packaging/inkleaf.rc)  # the app icon
-  target_link_libraries(inkleaf PRIVATE ws2_32 userenv bcrypt ntdll advapi32 ole32 oleaut32 runtimeobject propsys shell32 crypt32 secur32 ncrypt synchronization)
+  target_link_libraries(inkleaf PRIVATE ws2_32 userenv bcrypt ntdll advapi32 ole32 oleaut32 runtimeobject propsys shell32 crypt32 secur32 ncrypt synchronization psapi)
   set_target_properties(inkleaf PROPERTIES WIN32_EXECUTABLE ON)
 endif()
 

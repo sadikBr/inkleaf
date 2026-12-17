@@ -18,9 +18,12 @@
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSGRendererInterface>
 #include <QSurfaceFormat>
 
+#include "AppLog.h"
 #include "Catalog.h"
+#include "Core.h"
 #include "daftar/Cover.h"
 #include <QElapsedTimer>
 #include "draw/Covers.h"
@@ -110,6 +113,8 @@ int main(int argc, char* argv[]) {
     for (const draw::CoverDesign& d : draw::coverDesigns()) draw::paperImage(d.tmpl, "#2563eb", 794, 1123, 0.5).save(dir + "/" + d.tmpl + ".png");
     return 0;
   }
+  // The log (Settings → Updates → Save logs…), for the app as people use it.
+  if (!QCoreApplication::arguments().contains("--smoke")) applog::start(QDir(InkleafCore::instance()->dataDir()).filePath("logs"));
   QFont ui("Inter");
   ui.setPixelSize(14);
   ui.setHintingPreference(QFont::PreferNoHinting);
@@ -135,6 +140,14 @@ int main(int argc, char* argv[]) {
     });
   }
   engine.load(QUrl(QStringLiteral("qrc:/qt/qml/Inkleaf/qml/Main.qml")));
+  // How the window is drawn (a graphics card or not, and which API): crashes and slowness differ with it.
+  if (applog::on() && !engine.rootObjects().isEmpty())
+    if (auto* w = qobject_cast<QQuickWindow*>(engine.rootObjects().first()))
+      QObject::connect(w, &QQuickWindow::sceneGraphInitialized, w, [w] {
+        static const char* names[] = {"unknown", "software", "OpenVG", "OpenGL", "Direct3D 11", "Vulkan", "Metal", "null", "Direct3D 12"};
+        const int api = int(w->rendererInterface()->graphicsApi());
+        applog::note(QStringLiteral("drawing with %1").arg(QString::fromLatin1(api >= 0 && api < 9 ? names[api] : "?")));
+      }, Qt::DirectConnection);
   // For checking the layout at a given size (INKLEAF_WINDOW_SIZE=1000x700).
   if (const QString size = qEnvironmentVariable("INKLEAF_WINDOW_SIZE"); !size.isEmpty() && !engine.rootObjects().isEmpty())
     if (auto* w = qobject_cast<QWindow*>(engine.rootObjects().first())) {

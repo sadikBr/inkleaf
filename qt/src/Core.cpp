@@ -1,4 +1,5 @@
 #include "Core.h"
+#include "AppLog.h"
 #include "daftar/Cover.h"
 #include "daftar/Store.h"
 
@@ -53,7 +54,7 @@ QString libraryDir() {
 
 /// Commands that change what the library shows.
 bool changesLibrary(const QString& cmd) {
-  static const QStringList reads = {"library", "trash", "search", "notebook", "pages", "pageThumbnail", "elements", "assetBytes", "buildDocument", "backupStatus", "syncStatus", "dataDir", "anyUnlocked", "snippets", "saveSnippet", "renameSnippet", "deleteSnippet", "useSnippet", "aiStatus", "aiTest", "aiAsk", "aiStep", "pageTemplates", "notesForAi", "pagesToRead", "readingProgress", "setPageInkText", "simplifyStroke", "recognizeHandwriting", "inspectBackup", "renameNotebookOnly", "fetchJson"};
+  static const QStringList reads = {"library", "trash", "search", "notebook", "pages", "pageThumbnail", "elements", "assetBytes", "buildDocument", "backupStatus", "syncStatus", "dataDir", "anyUnlocked", "snippets", "saveSnippet", "renameSnippet", "deleteSnippet", "useSnippet", "aiStatus", "aiTest", "aiAsk", "aiStep", "pageTemplates", "notesForAi", "pagesToRead", "readingProgress", "setPageInkText", "simplifyStroke", "recognizeHandwriting", "inspectBackup", "renameNotebookOnly", "fetchJson", "zipLogs"};
   return !reads.contains(cmd) && cmd != "saveElements" && cmd != "saveElementsDelta" && cmd != "setPageThumbnail";
 }
 }  // namespace
@@ -294,6 +295,8 @@ void InkleafCore::finishAsync(quint64 id, const QString& cmd, const QByteArray& 
 QString InkleafCore::saveBytes(const QString& path, const QString& cmd, const QVariantMap& args) {
   const QString file = QUrl(path).isLocalFile() ? QUrl(path).toLocalFile() : path;
   QString err;
+  // (Noted first, so the zip has it: when the logs were sent.)
+  if (cmd == QLatin1String("zipLogs")) applog::note(QStringLiteral("logs saved (memory in use: %1 MB)").arg(applog::memoryMb()));
   const QByteArray bytes = callBytes(cmd, QJsonObject::fromVariantMap(args), &err);
   if (err.isEmpty()) {
     if (file.startsWith("content:")) {

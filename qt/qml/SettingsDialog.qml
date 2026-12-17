@@ -60,6 +60,20 @@ Popup {
         onAccepted: root.services.exportLibrary(root.urlPath(selectedFile))
     }
     FileDialog {
+        id: logsDialog
+        title: "Save logs"
+        fileMode: FileDialog.SaveFile
+        nameFilters: ["Zip (*.zip)"]
+        onAccepted: {
+            try {
+                InkleafCore.saveBytes(selectedFile.toString(), "zipLogs", {})
+                root.services.notify("Saved the logs. Send the file to whoever helps you with Inkleaf.", false)
+            } catch (e) {
+                root.services.notify(String(e.message || e), true)
+            }
+        }
+    }
+    FileDialog {
         id: restoreDialog
         title: "Restore from a backup"
         fileMode: FileDialog.OpenFile
@@ -583,6 +597,20 @@ Popup {
                                 spacing: 8
                                 UiButton { text: "What's new"; kind: "ghost"; onClicked: { root.services.showWhatsNew(); root.close() } }
                                 UiButton { text: "Check now"; onClicked: root.services.checkForUpdates(true) }
+                            }
+                        }
+                    }
+                    Group {
+                        title: "Problems"
+                        SettingRow {
+                            first: true
+                            title: "Logs"; help: "If something odd happens, save the logs and send the file to whoever helps you with Inkleaf. They hold what the app did, never what's in your notes."
+                            UiButton {
+                                text: "Save logs…"
+                                onClicked: {
+                                    logsDialog.selectedFile = InkleafCore.documentsFolder() + "/Inkleaf logs " + root.services.backupLabel() + ".zip"
+                                    logsDialog.open()
+                                }
                             }
                         }
                     }
