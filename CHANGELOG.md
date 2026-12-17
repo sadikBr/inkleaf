@@ -5,6 +5,10 @@ Updates → What's new) and on its GitHub release. Keep them short, one line
 per change, written for the people using Inkleaf. A release needs its
 section here before it can be published (`scripts/check-version.py`).
 
+## 0.22.8
+
+- Inkleaf now keeps a log of what it does (never what's in your notes). If something odd happens, open Settings → Updates → Save logs… and send the zip to whoever helps you with Inkleaf.
+
 ## 0.22.7
 
 - Copy and paste work as you'd expect. What you paste goes on the page you're looking at (next to what you copied when that's in view, else in the middle of the screen); it used to go on the last page you wrote on, often out of sight. Pasting again puts each copy a step further on instead of exactly on top of the last.
