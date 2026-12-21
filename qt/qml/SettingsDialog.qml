@@ -558,6 +558,11 @@ Popup {
                             title: "Theme"; help: "System follows your device's light or dark setting."
                             Segmented { options: [{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]; value: root.s.theme; onPicked: v => root.s.theme = v }
                         }
+                        SettingRow {
+                            visible: Object.keys(Theme.palettes).length > 1
+                            title: "Colours"; help: "Each comes in a light and a dark version."
+                            Segmented { options: Object.keys(Theme.palettes).map(k => ({ value: k, label: Theme.palettes[k].name })); value: root.s.palette; onPicked: v => root.s.palette = v }
+                        }
                     }
                     Group {
                         title: "Library"

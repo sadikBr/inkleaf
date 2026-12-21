@@ -27,6 +27,8 @@ QtObject {
         property bool penOnly: false
         /// "light" | "dark" | "system"
         property string theme: "system"
+        /// The colours (Theme.palettes): "inkleaf" | "azur".
+        property string palette: "inkleaf"
         /// Where the editor's tools sit: "top" (in the top bar) | "rail" (down the left side).
         property string toolbar: "rail"
         /// What the shelf's first card makes: "notebook", "daftar", "pdf", "folder", "sketchbook", "whiteboard".
@@ -41,5 +43,7 @@ QtObject {
     readonly property bool systemDark: Qt.styleHints.colorScheme !== undefined && Qt.styleHints.colorScheme === 2
     readonly property bool dark: store.theme === "dark" || (store.theme === "system" && systemDark)
     onDarkChanged: Theme.dark = dark
-    Component.onCompleted: Theme.dark = dark
+    Component.onCompleted: { Theme.dark = dark; Theme.palette = store.palette }
+    readonly property string palette: store.palette
+    onPaletteChanged: Theme.palette = palette
 }

@@ -8,20 +8,33 @@ QtObject {
     /// A phone-sized window (set by the app window): one column, tools at the bottom, sheets for popups.
     property bool phone: false
 
-    readonly property color bg: dark ? "#131412" : "#f6f4ef"
-    readonly property color surface: dark ? "#1b1c1a" : "#ffffff"
-    readonly property color surface2: dark ? "#242522" : "#f2f0ea"
-    readonly property color surface3: dark ? "#2d2e2a" : "#e8e5dd"
-    readonly property color border: dark ? "#31322e" : "#e4e0d7"
-    readonly property color borderStrong: dark ? "#44453f" : "#d3cec3"
-    readonly property color text: dark ? "#ecebe6" : "#1d1f23"
-    readonly property color muted: dark ? "#a19c91" : "#706b61"
-    readonly property color accent: dark ? "#5cc796" : "#1f7a5a"
-    readonly property color accentHover: dark ? "#78d6aa" : "#186a4d"
-    readonly property color accentSoft: dark ? Qt.rgba(92 / 255, 199 / 255, 150 / 255, 0.15) : Qt.rgba(31 / 255, 122 / 255, 90 / 255, 0.12)
-    readonly property color accentContrast: dark ? "#0c2419" : "#ffffff"
-    readonly property color danger: dark ? "#ef7c66" : "#c2412d"
-    readonly property color desk: dark ? "#0e0f0d" : "#e7e4dc"
+    /// Which colours ("inkleaf", …: `palettes`), each in a light and a dark version.
+    property string palette: "inkleaf"
+    readonly property var palettes: ({
+        inkleaf: {
+            name: "Inkleaf",
+            light: { bg: "#f6f4ef", surface: "#ffffff", surface2: "#f2f0ea", surface3: "#e8e5dd", border: "#e4e0d7", borderStrong: "#d3cec3", text: "#1d1f23", muted: "#706b61",
+                     accent: "#1f7a5a", accentHover: "#186a4d", accentSoft: Qt.rgba(31 / 255, 122 / 255, 90 / 255, 0.12), accentContrast: "#ffffff", danger: "#c2412d", desk: "#e7e4dc" },
+            dark: { bg: "#131412", surface: "#1b1c1a", surface2: "#242522", surface3: "#2d2e2a", border: "#31322e", borderStrong: "#44453f", text: "#ecebe6", muted: "#a19c91",
+                    accent: "#5cc796", accentHover: "#78d6aa", accentSoft: Qt.rgba(92 / 255, 199 / 255, 150 / 255, 0.15), accentContrast: "#0c2419", danger: "#ef7c66", desk: "#0e0f0d" }
+        }
+    })
+    readonly property var colors: (palettes[palette] || palettes.inkleaf)[dark ? "dark" : "light"]
+
+    readonly property color bg: colors.bg
+    readonly property color surface: colors.surface
+    readonly property color surface2: colors.surface2
+    readonly property color surface3: colors.surface3
+    readonly property color border: colors.border
+    readonly property color borderStrong: colors.borderStrong
+    readonly property color text: colors.text
+    readonly property color muted: colors.muted
+    readonly property color accent: colors.accent
+    readonly property color accentHover: colors.accentHover
+    readonly property color accentSoft: colors.accentSoft
+    readonly property color accentContrast: colors.accentContrast
+    readonly property color danger: colors.danger
+    readonly property color desk: colors.desk
 
     // Corners, one scale for the whole app: tiny marks 4, small buttons and
     // chips 6, buttons and fields 8, panels, menus and popovers 10, dialogs and cards 12.
