@@ -1,24 +1,29 @@
 # Inkleaf branding
 
-One icon everywhere: `icon.svg` is the master. Everything else is made from it.
+The mark is the **leaf i**: a cursive i whose dot is a leaf.
+
+- **The app icon** is the same everywhere, whatever theme is chosen: the mark
+  in cream (`#f4ecd8`) on dark ink (a gradient `#262a33` → `#14161b`; Android's
+  adaptive background is `#1d2027`).
+- **Inside the app** the mark is drawn in the chosen theme's colours: on the
+  accent, in the colour that goes on it (`qt/qml/ui/Logo.qml`).
+
+Everything is made by one script, from the paths in it:
+
+    python3 branding/make_icons.py
+
+It needs Python 3 with Pillow, and Node with Playwright (its Chromium draws
+the SVGs; `branding/render.js`). It writes:
 
 | File | Used for |
 |---|---|
-| `icon.svg` | Master (also `public/icon.svg`: the browser tab, and the mark in the app's library) |
-| `icon-foreground.svg` | Android adaptive icon foreground: the leaf alone, inside the safe zone, on the brand green `#1F7A5A` |
-| `icon-round.svg` | Android round launcher icon |
+| `icon.svg` (and `qt/assets/icon.svg`) | The master: the window icon, and every rounded-square icon |
+| `icon-round.svg` | Android's round launcher icon |
+| `icon-foreground.svg` | Android 8+ adaptive icon: the mark inside the safe zone |
+| `icon-monochrome.svg` | Android 13+ themed icons (one colour, tinted by the system) |
+| `qt/android/res/mipmap-*/ic_launcher*.png` | Android, at each density |
+| `qt/packaging/inkleaf.ico` | Windows (the app and its installer), 16–256 px |
+| `qt/packaging/icons/inkleaf.png` | Linux (256 px) |
 
-Colours: brand green `#1f7a5a` (gradient `#2b9a71` → `#15573f`), leaf cream `#fffdf7`.
-
-To regenerate after changing the artwork:
-
-1. Render `icon.svg` to a 1024×1024 PNG with a transparent background at
-   `src-tauri/icons/app-icon.png`, then run `npx tauri icon src-tauri/icons/app-icon.png`
-   (desktop PNGs, `icon.ico`, `icon.icns`, Windows Store logos, Android legacy icons).
-   Delete the `ios` folder it makes (there is no iOS app).
-2. Android: render `icon-foreground.svg` to `src-tauri/icons/android/mipmap-*/ic_launcher_foreground.png`
-   at 108, 162, 216, 324 and 432 px (mdpi … xxxhdpi), `icon-round.svg` to `ic_launcher_round.png`
-   at 48, 72, 96, 144 and 192 px, and keep `values/ic_launcher_background.xml` at `#1F7A5A`.
-   The release workflow copies `src-tauri/icons/android` into the generated Android project.
-3. Web: `public/favicon.png` (64 px), `public/apple-touch-icon.png` (180 px), `docs/icon.png` (128 px).
-4. The library's mark (`BRAND_MARK` in `src/library.ts`) is the SVG inline: paste the new artwork there.
+Changing the mark: edit `STEM`, `LEAF` and `VEIN` in `make_icons.py` (and the
+same paths in `qt/qml/ui/Logo.qml`), then run the script.

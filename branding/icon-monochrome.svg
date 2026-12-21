@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Inkleaf themed icon (Android 13+). Made by branding/make_icons.py. -->
+  <g transform="translate(512 516) scale(0.86) translate(-515 -501)"><path d="M394 560 C440 512 482 470 512 462 C524 560 506 660 500 716 C494 782 562 790 628 734" fill="none" stroke="#ffffff" stroke-width="74" stroke-linecap="round" stroke-linejoin="round"/><g transform="translate(548,304) rotate(38)"><mask id="vein" maskUnits="userSpaceOnUse" x="-200" y="-200" width="400" height="400"><rect x="-200" y="-200" width="400" height="400" fill="#fff"/><path d="M0,-76 C5,-24 4,28 0,72" fill="none" stroke="#000" stroke-width="15" stroke-linecap="round"/></mask><path d="M0,-112 C76,-66 86,38 0,98 C-86,38 -76,-66 0,-112 Z" fill="#ffffff" mask="url(#vein)"/></g></g>
+</svg>

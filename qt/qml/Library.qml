@@ -715,7 +715,7 @@ Rectangle {
                     Layout.leftMargin: 8
                     Layout.topMargin: 2
                     Layout.bottomMargin: 18
-                    Image { source: "qrc:/qt/qml/Inkleaf/assets/icon.svg"; sourceSize: Qt.size(60, 60); Layout.preferredWidth: 30; Layout.preferredHeight: 30 }
+                    Logo { size: 30 }
                     Label { text: "Inkleaf"; font.pixelSize: 18; font.weight: Font.Bold; color: Theme.text }
                 }
                 AbstractButton {
