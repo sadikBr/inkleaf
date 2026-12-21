@@ -92,6 +92,10 @@ QJsonObject Meta::toJson() const {
                 {"timetable", tt},        {"holidays", hs}};
   for (auto it = own.begin(); it != own.end(); ++it) o[it.key()] = it.value();
   if (!classColors.isEmpty()) o["classColors"] = classColors;
+  if (isTankiit()) {
+    o["variant"] = variant;
+    o["marks"] = QJsonObject{{"tests", tests}, {"activities", activities}, {"average", average}};
+  }
   return o;
 }
 
@@ -117,7 +121,12 @@ Meta Meta::fromJson(const QJsonObject& o) {
   }
   for (const QJsonValue& v : o["holidays"].toArray()) m.holidays.push_back(Holiday::fromJson(v.toObject()));
   m.classColors = o["classColors"].toObject();
-  static const QStringList known{"kind", "year", "region", "directorate", "school", "teacher", "payroll", "subject", "classes", "timetable", "holidays", "classColors"};
+  m.variant = o["variant"].toString();
+  const QJsonObject marks = o["marks"].toObject();
+  m.tests = std::clamp(marks["tests"].toInt(3), 1, 4);
+  m.activities = marks["activities"].toBool(true);
+  m.average = marks["average"].toBool(true);
+  static const QStringList known{"kind", "year", "region", "directorate", "school", "teacher", "payroll", "subject", "classes", "timetable", "holidays", "classColors", "variant", "marks"};
   for (auto it = o.begin(); it != o.end(); ++it)
     if (!known.contains(it.key())) m.extra[it.key()] = it.value();
   return m;
@@ -427,6 +436,28 @@ std::vector<ed::El> studentElements(const std::vector<Student>& students, int of
   return out;
 }
 
+std::vector<ed::El> markStudentElements(const std::vector<Student>& students, int offset, double w, double h, const QString& tmpl) {
+  const draw::TableLayout T = draw::marksLayout(tmpl, w, h);
+  std::vector<ed::El> out;
+  for (int r = 0; offset + r < int(students.size()) && r < draw::MARKS_ROWS; ++r) {
+    const Student& st = students[size_t(offset + r)];
+    auto cell = [&](int c, const QString& v, double size) {
+      const draw::Column& col = T.cols[size_t(c)];
+      const double fs = jsRound(std::max(7.5, std::min(size, ((col.x1 - col.x0 - 6) / std::max(1, int(v.size()))) * 1.9)) * 2) / 2;
+      ed::El e = text(col.x0 + 3, T.top + r * T.rowH + (T.rowH - fs * 1.3) / 2 + 1, col.x1 - col.x0 - 6, v, fs, VALUE);
+      e.z = 100 + double(out.size());
+      e.align = "center";
+      e.font = "sans";
+      e.role = "daftar-student";
+      out.push_back(std::move(e));
+    };
+    cell(0, QString::number(offset + r + 1), 10);
+    if (!st.code.isEmpty()) cell(1, st.code, 10);
+    cell(2, st.name, 11);
+  }
+  return out;
+}
+
 // --- lesson outlines ----------------------------------------------------------------------
 
 const std::vector<Outline>& outlines() {
@@ -583,6 +614,22 @@ QJsonObject createDaftar(const QString& title, const QString& folderId, const QS
   return store::notebook(id);
 }
 
+QJsonObject createTankiit(const QString& title, const QString& folderId, const QString& coverColor, const Meta& meta, const QString& design) {
+  const QJsonObject nb = store::createNotebook({{"title", title}, {"folderId", folderId.isEmpty() ? QJsonValue() : QJsonValue(folderId)}, {"coverColor", coverColor}, {"template", "daftar-tankiit-title"}, {"paperColor", "#ffffff"}, {"coverPage", true}});
+  const QString id = nb["id"].toString();
+  const QJsonArray pages = store::pages(id);
+  const QJsonObject cover = pages.at(0).toObject(), titlePage = pages.at(1).toObject();
+  static const QStringList panelled = {"zellige", "berber", "tajlid", "andalus", "banded"};
+  store::setPageTemplate(cover["id"].toString(), "cover-" + (panelled.contains(design) ? design : QStringLiteral("zellige")), coverColor);
+  store::saveElements(titlePage["id"].toString(), pageElements("daftar-tankiit-title", meta, QString(), titlePage["width"].toDouble(), titlePage["height"].toDouble()));
+  int at = 2;
+  // Each class: its first term's marks, then its second's.
+  for (const QString& cls : meta.classes)
+    for (int term : {1, 2}) addFilledPage(nb, at++, draw::marksTemplate(term, meta.tests, meta.activities, meta.average), meta, cls);
+  store::setNotebookMeta(id, QString::fromUtf8(QJsonDocument(meta.toJson()).toJson(QJsonDocument::Compact)));
+  return store::notebook(id);
+}
+
 void finishDaftarCover(const QJsonObject& nb, const Meta& meta) {
   const QJsonArray pages = store::pages(nb["id"].toString());
   if (pages.isEmpty()) return;
@@ -600,9 +647,15 @@ void updateDaftar(const QJsonObject& nb, const Meta& before, const Meta& meta) {
   for (const Lesson& l : before.timetable) oldNote.insert(l.cls + "\n" + l.start + QStringLiteral("–") + l.end);
   for (int i = 0; i < pages.size(); ++i) {
     const QJsonObject p = pages[i].toObject();
-    const QString tmpl = p["template"].toString();
+    QString tmpl = p["template"].toString();
     const bool isCover = i == 0 && tmpl.startsWith("cover");
     if (!isCover && !tmpl.startsWith("daftar")) continue;
+    // A mark sheet takes the columns as now chosen (the names stay where they are).
+    if (const int term = draw::marksTerm(tmpl)) {
+      const QString now = draw::marksTemplate(term, meta.tests, meta.activities, meta.average);
+      if (now != tmpl) store::setPageTemplate(p["id"].toString(), now, p["paperColor"].toString("#ffffff"));
+      tmpl = now;
+    }
     std::vector<ed::El> keep;
     for (ed::El& e : store::elements(p["id"].toString())) {
       if (e.isTextish() && e.role == QStringLiteral("daftar-field")) continue;
@@ -627,7 +680,11 @@ void updateDaftar(const QJsonObject& nb, const Meta& before, const Meta& meta) {
   QStringList added;
   for (const QString& c : meta.classes)
     if (!before.classes.contains(c)) added << c;
-  if (!added.isEmpty()) {
+  if (!added.isEmpty() && meta.isTankiit()) {
+    int at = pages.size();
+    for (const QString& cls : added)
+      for (int term : {1, 2}) addFilledPage(nb, at++, draw::marksTemplate(term, meta.tests, meta.activities, meta.average), meta, cls);
+  } else if (!added.isEmpty()) {
     int at = pages.size();
     for (const QJsonValue& v : pages)
       if (v.toObject()["template"].toString() == "daftar-memos") {
@@ -642,7 +699,38 @@ void updateDaftar(const QJsonObject& nb, const Meta& before, const Meta& meta) {
   store::setNotebookMeta(nb["id"].toString(), QString::fromUtf8(QJsonDocument(meta.toJson()).toJson(QJsonDocument::Compact)));
 }
 
+namespace {
+/// A daftar tankiit's students: on each term's mark sheets (more sheets when they don't fit).
+void fillMarkSheets(const QJsonObject& nb, const Meta& meta, const QString& cls, const std::vector<Student>& students) {
+  const QString id = nb["id"].toString();
+  const int need = std::max(1, int(std::ceil(double(students.size()) / draw::MARKS_ROWS)));
+  for (int term : {1, 2}) {
+    auto sheets = [&] {
+      std::vector<QJsonObject> out;
+      for (const QJsonValue& v : store::pages(id))
+        if (v.toObject()["section"].toString() == cls && draw::marksTerm(v.toObject()["template"].toString()) == term) out.push_back(v.toObject());
+      return out;
+    };
+    std::vector<QJsonObject> pages = sheets();
+    if (int(pages.size()) < need) {
+      int at = pages.empty() ? store::pages(id).size() : pages.back()["position"].toInt() + 1;
+      for (int k = int(pages.size()); k < need; ++k) addFilledPage(nb, at++, draw::marksTemplate(term, meta.tests, meta.activities, meta.average), meta, cls);
+      pages = sheets();
+    }
+    for (size_t k = 0; k < pages.size(); ++k) {
+      const QJsonObject& p = pages[k];
+      std::vector<ed::El> els;
+      for (ed::El& e : store::elements(p["id"].toString()))
+        if (!(e.kind == ed::Kind::Text && e.role == QStringLiteral("daftar-student"))) els.push_back(std::move(e));
+      for (ed::El& e : markStudentElements(students, int(k) * draw::MARKS_ROWS, p["width"].toDouble(), p["height"].toDouble(), p["template"].toString())) els.push_back(std::move(e));
+      store::saveElements(p["id"].toString(), els);
+    }
+  }
+}
+}  // namespace
+
 void fillStudents(const QJsonObject& nb, const Meta& meta, const QString& cls, const std::vector<Student>& students) {
+  if (meta.isTankiit()) return fillMarkSheets(nb, meta, cls, students);
   const QString id = nb["id"].toString();
   auto lists = [&] {
     std::vector<QJsonObject> out;

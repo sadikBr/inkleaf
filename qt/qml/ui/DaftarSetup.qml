@@ -14,6 +14,14 @@ Popup {
     signal finished(var values)
 
     property bool isNew: true
+    /// "" for a daftar annossous, "tankiit" for a daftar tankiit (a mark book: no
+    /// timetable or holidays; its mark sheets' columns instead).
+    property string variant: ""
+    readonly property bool tankiit: variant === "tankiit"
+    /// A daftar tankiit's columns: tests (فروض) a term, the activities and the average.
+    property int tests: 3
+    property bool activities: true
+    property bool average: true
     property int step: 0
     property var v: ({})
     /// [{ name, orig }]: `orig` is the name the class had when the dialog opened ("" for a new one).
@@ -27,7 +35,7 @@ Popup {
     property string design: "zellige"
     readonly property var designs: [{ id: "zellige", ar: "زليج", fr: "Zellige" }, { id: "berber", ar: "زربية أمازيغية", fr: "Amazigh rug" },
                                     { id: "tajlid", ar: "جلد وذهب", fr: "Leather & gold" }, { id: "andalus", ar: "أندلسي", fr: "Andalusian" }, { id: "banded", ar: "عصري", fr: "Modern" }]
-    function coverUrl(d) { return "image://cover/" + d + "/" + cover.replace("#", "") + "/0/" + encodeURIComponent(v.title || "دفتر النصوص") }
+    function coverUrl(d) { return "image://cover/" + d + "/" + cover.replace("#", "") + "/0/" + encodeURIComponent(v.title || (tankiit ? "دفتر التنقيط" : "دفتر النصوص")) }
     property string error: ""
 
     readonly property var days: DaftarApi.days()
@@ -39,10 +47,16 @@ Popup {
     /// Colours chosen for classes: { name: "#hex" }.
     property var chosen: ({})
     readonly property var coverColors: ["#5b2a5e", "#1f7a4a", "#1f6fd1", "#2d2f72", "#d1245f", "#e0612a", "#0d9488", "#475569"]
+    // (`page`: the step's page below.)
     readonly property var steps: {
-        const s = [{ ar: "المؤسسة", fr: "School" }, { ar: "الأقسام", fr: "Classes" }, { ar: "استعمال الزمن", fr: "Timetable" }, { ar: "العطل", fr: "Holidays" }]
-        return isNew ? s.concat([{ ar: "الغلاف", fr: "Cover" }]) : s
+        const s = [{ ar: "المؤسسة", fr: "School", page: 0 }, { ar: "الأقسام", fr: "Classes", page: 1 }].concat(tankiit
+            ? [{ ar: "التنقيط", fr: "Marks", page: 4 }]
+            : [{ ar: "استعمال الزمن", fr: "Timetable", page: 2 }, { ar: "العطل", fr: "Holidays", page: 3 }])
+        return isNew ? s.concat([{ ar: "الغلاف", fr: "Cover", page: 5 }]) : s
     }
+    readonly property bool onCover: (steps[step] || {}).page === 5
+    /// The mark sheet as chosen (its first term), for the preview.
+    readonly property string marksTemplate: "daftar-marks-s1-" + tests + (activities ? "a" : "") + (average ? "m" : "")
     readonly property var names: classes.map(c => c.name)
     function colorOf(cls) { if (chosen[cls]) return chosen[cls]; const i = names.indexOf(cls); return classPalette[(i < 0 ? 7 : i) % 8] }
     function setColor(cls, c) { const n = Object.assign({}, chosen); n[cls] = c; chosen = n }
@@ -53,6 +67,10 @@ Popup {
     function show(values, fresh) {
         isNew = fresh
         v = Object.assign({}, values)
+        variant = values.variant || ""
+        tests = Math.max(1, Math.min(4, Number(values.tests) || 3))
+        activities = values.activities !== false
+        average = values.average !== false
         classes = DaftarApi.parseClasses(values.classes || "").map(n => ({ name: n, orig: fresh ? "" : n }))
         lessons = parse(values.timetable)
         holidays = parse(values.holidays)
@@ -151,7 +169,8 @@ Popup {
     function values() {
         const renames = {}
         for (const c of classes) if (c.orig && c.orig !== c.name) renames[c.orig] = c.name
-        return Object.assign({}, v, { classes: names.join(", "), timetable: JSON.stringify(lessons), holidays: JSON.stringify(holidays.filter(h => h.name || h.from)), cover: cover, design: design, renames: JSON.stringify(renames), classColors: JSON.stringify(chosen) })
+        return Object.assign({}, v, { classes: names.join(", "), timetable: JSON.stringify(lessons), holidays: JSON.stringify(holidays.filter(h => h.name || h.from)), cover: cover, design: design, renames: JSON.stringify(renames), classColors: JSON.stringify(chosen),
+                                     variant: variant, tests: tests, activities: activities, average: average })
     }
     function next() {
         error = ""
@@ -258,8 +277,8 @@ Popup {
             ColumnLayout {
                 spacing: 0
                 Layout.fillWidth: true
-                Label { text: root.isNew ? "دفتر النصوص جديد" : "إعدادات الدفتر"; font.pixelSize: 19; font.weight: Font.Bold; color: Theme.text }
-                Label { text: root.isNew ? "New daftar annossous" : "Daftar settings"; font.pixelSize: 12; color: Theme.muted }
+                Label { text: root.isNew ? (root.tankiit ? "دفتر التنقيط جديد" : "دفتر النصوص جديد") : "إعدادات الدفتر"; font.pixelSize: 19; font.weight: Font.Bold; color: Theme.text }
+                Label { text: root.isNew ? (root.tankiit ? "New daftar tankiit" : "New daftar annossous") : "Daftar settings"; font.pixelSize: 12; color: Theme.muted }
             }
             Repeater {
                 model: root.steps
@@ -298,7 +317,7 @@ Popup {
         StackLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            currentIndex: root.step
+            currentIndex: (root.steps[root.step] || {}).page || 0
 
             // 1. School and teacher.
             Flickable {
@@ -707,6 +726,43 @@ Popup {
                 }
             }
 
+            // A daftar tankiit's marks: the columns of its mark sheets, with a sheet as it will be.
+            RowLayout {
+                spacing: 28
+                Item {
+                    Layout.leftMargin: 28
+                    Layout.topMargin: 22
+                    Layout.alignment: Qt.AlignTop
+                    Layout.preferredWidth: 300; Layout.preferredHeight: 424
+                    Shadow { anchors.fill: parent; radius: Theme.radiusSm; level: 2 }
+                    Image { anchors.fill: parent; sourceSize: Qt.size(600, 848); source: root.opened && (root.steps[root.step] || {}).page === 4 ? "image://paper/" + root.marksTemplate + "/ffffff/whole" : "" }
+                }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.alignment: Qt.AlignTop
+                    Layout.rightMargin: 24
+                    Layout.topMargin: 22
+                    spacing: 18
+                    Both { ar: "أعمدة ورقة التنقيط"; fr: "The columns of the mark sheets (one for each term). The marks are written by hand." }
+                    ColumnLayout {
+                        spacing: 8
+                        Both { ar: "عدد الفروض في كل دورة"; fr: "Tests a term" }
+                        Segmented { options: [1, 2, 3, 4].map(n => ({ value: n, label: String(n) })); value: root.tests; onPicked: x => root.tests = x }
+                    }
+                    RowLayout {
+                        spacing: 12
+                        UiSwitch { checked: root.activities; onClicked: root.activities = checked }
+                        Both { Layout.fillWidth: true; ar: "الأنشطة المندمجة"; fr: "A column for the integrated activities" }
+                    }
+                    RowLayout {
+                        spacing: 12
+                        UiSwitch { checked: root.average; onClicked: root.average = checked }
+                        Both { Layout.fillWidth: true; ar: "المعدل"; fr: "A column for the average (written by hand)" }
+                    }
+                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: "Each class gets a sheet for each term, with its students' names (paste the list from Massar afterwards: ⋯ → Paste the student list). You can change the columns later in the daftar's settings."; font.pixelSize: 12; color: Theme.muted }
+                }
+            }
+
             // 5. Cover (new daftars): the pattern and its colour, with the cover as it will be.
             RowLayout {
                 spacing: 28
@@ -716,7 +772,7 @@ Popup {
                     Layout.alignment: Qt.AlignTop
                     Layout.preferredWidth: 220; Layout.preferredHeight: 311
                     Shadow { anchors.fill: parent; radius: Theme.radiusSm; level: 3 }
-                    LiveImage { anchors.fill: parent; sourceSize: Qt.size(440, 622); source: root.opened && root.step === 4 ? root.coverUrl(root.design) : "" }
+                    LiveImage { anchors.fill: parent; sourceSize: Qt.size(440, 622); source: root.opened && root.onCover ? root.coverUrl(root.design) : "" }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -745,7 +801,7 @@ Popup {
                                         x: (dz.width - 84) / 2; y: 8
                                         width: 84; height: 119
                                         Shadow { anchors.fill: parent; radius: 3; level: 1 }
-                                        LiveImage { anchors.fill: parent; sourceSize: Qt.size(168, 238); source: root.opened && root.step === 4 ? root.coverUrl(dz.modelData.id) : "" }
+                                        LiveImage { anchors.fill: parent; sourceSize: Qt.size(168, 238); source: root.opened && root.onCover ? root.coverUrl(dz.modelData.id) : "" }
                                     }
                                     Column {
                                         anchors.top: dzPic.bottom; anchors.topMargin: 6

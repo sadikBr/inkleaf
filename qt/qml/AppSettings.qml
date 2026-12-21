@@ -31,7 +31,7 @@ QtObject {
         property string palette: "inkleaf"
         /// Where the editor's tools sit: "top" (in the top bar) | "rail" (down the left side).
         property string toolbar: "rail"
-        /// What the shelf's first card makes: "notebook", "daftar", "pdf", "folder", "sketchbook", "whiteboard".
+        /// What the shelf's first card makes: "notebook", "daftar", "tankiit", "pdf", "folder", "sketchbook", "whiteboard".
         property string newCard: "notebook"
         /// How far a notch of the mouse wheel scrolls, and a touchpad's swipe (1 = as made). Kept per device.
         property real wheelSpeed: 1

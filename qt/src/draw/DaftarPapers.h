@@ -16,6 +16,15 @@ namespace draw {
 
 bool isLessonTemplate(const QString& t);
 bool isDaftarTemplate(const QString& t);
+/// A daftar tankiit's mark sheet (one term of one class's marks).
+bool isMarksTemplate(const QString& t);
+/// Its term: 1 or 2 (0: not a mark sheet).
+int marksTerm(const QString& t);
+/// The mark sheet for a term with these columns: `tests` (1–4) tests, the
+/// integrated activities and the average (both written by hand).
+QString marksTemplate(int term, int tests, bool activities, bool average);
+/// Students on a mark sheet.
+constexpr int MARKS_ROWS = 40;
 /// The lesson page colour of the class at `classIndex`.
 QString lessonTemplateFor(int classIndex);
 
@@ -68,6 +77,8 @@ struct TimetableLayout {
   double k = 1, oy = 0, bodyTop = 0, bottom = 0, from = 8, to = 18;
 };
 TimetableLayout timetableLayout(double w, double h);
+/// A mark sheet's table (page coordinates): N°, Massar code, name, the marks, notes.
+TableLayout marksLayout(const QString& tmpl, double w, double h);
 /// The student list's two tables (right one first).
 std::vector<TableLayout> studentsLayout(double w, double h);
 

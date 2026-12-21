@@ -281,6 +281,14 @@ Rectangle {
     /// The daftar's details when this notebook is one (else null).
     property var daftar: null
     function loadDaftar() { daftar = notebookId ? DaftarApi.info(notebookId) : null }
+    /// A daftar tankiit (a mark book): its sheets by term, no lessons.
+    readonly property bool tankiit: !!daftar && daftar.variant === "tankiit"
+    /// The term of the mark sheet in view (1 or 2).
+    readonly property int daftarTerm: {
+        const p = tankiit ? canvas.pages[canvas.currentPage] : null
+        const m = p ? /^daftar-marks-s([12])/.exec(p.template || "") : null
+        return m ? Number(m[1]) : 1
+    }
     onNotebookIdChanged: loadDaftar()
     Component.onCompleted: loadDaftar()
     readonly property string daftarClass: {
@@ -319,7 +327,7 @@ Rectangle {
                 canvas.finishEdit()
                 canvas.flush()
                 const r = canvas.daftarQuery("exportPages", [daftar, cls, term])
-                if (!r) return root.notify("No lessons in that period for this class", true)
+                if (!r) return root.notify(root.tankiit ? "No mark sheets for this class" : "No lessons in that period for this class", true)
                 exporter.runPages(r.pages, r.name)
             }) },
             { separator: true },
@@ -408,7 +416,7 @@ Rectangle {
                             onHoveredChanged: if (!hovered) tipDismissed = false
                             ToolTip.text: "Switch class · القسم"
                             ToolTip.delay: 500
-                            onClicked: menu.show(classChip, (root.daftar ? root.daftar.classes : []).map(c => ({ label: c, checked: c === root.daftarClass, action: () => canvas.daftar("goToClass", [c]) })))
+                            onClicked: menu.show(classChip, (root.daftar ? root.daftar.classes : []).map(c => ({ label: c, checked: c === root.daftarClass, action: () => canvas.daftar("goToClass", [c, root.tankiit ? root.daftarTerm : 0]) })))
                             background: Rectangle { antialiasing: true; radius: Theme.radius; color: classChip.hovered ? Theme.surface3 : "transparent" }
                             contentItem: Item {
                                 RowLayout {
@@ -422,8 +430,31 @@ Rectangle {
                                 }
                             }
                         }
+                        // A daftar tankiit: which term's marks (the class's sheet of the other term).
+                        AbstractButton {
+                            id: termChip
+                            visible: root.tankiit
+                            implicitHeight: 34
+                            implicitWidth: termRow.implicitWidth + 24
+                            hoverEnabled: true
+                            ToolTip.visible: hovered
+                            ToolTip.text: "Switch term · الدورة"
+                            ToolTip.delay: 500
+                            onClicked: menu.show(termChip, [1, 2].map(t => ({ label: t === 1 ? "الدورة الأولى · First term" : "الدورة الثانية · Second term", checked: t === root.daftarTerm, action: () => canvas.daftar("goToClass", [root.daftarClass, t]) })))
+                            background: Rectangle { antialiasing: true; radius: Theme.radius; color: Theme.accentSoft; Rectangle { antialiasing: true; anchors.fill: parent; radius: Theme.radius; color: "black"; opacity: termChip.hovered ? 0.03 : 0 } }
+                            contentItem: Item {
+                                RowLayout {
+                                    id: termRow
+                                    anchors.centerIn: parent
+                                    spacing: 6
+                                    Label { text: root.daftarTerm === 1 ? "الدورة الأولى" : "الدورة الثانية"; font.pixelSize: 13; font.weight: 650; color: Theme.accent }
+                                    Icon { name: "down"; size: 13; color: Theme.accent }
+                                }
+                            }
+                        }
                         AbstractButton {
                             id: lessonBtn
+                            visible: !root.tankiit
                             implicitHeight: 34
                             implicitWidth: lessonRow.implicitWidth + 24
                             hoverEnabled: true
@@ -447,7 +478,7 @@ Rectangle {
                                 }
                             }
                         }
-                        IconButton { id: outlineBtn; iconName: "listNumber"; tip: "Lesson outline (النشاط 1، النشاط 2…) on the lesson's lines"; implicitWidth: 34; implicitHeight: 34; iconSize: 18; onClicked: root.outlineMenu(outlineBtn) }
+                        IconButton { id: outlineBtn; visible: !root.tankiit; iconName: "listNumber"; tip: "Lesson outline (النشاط 1، النشاط 2…) on the lesson's lines"; implicitWidth: 34; implicitHeight: 34; iconSize: 18; onClicked: root.outlineMenu(outlineBtn) }
                         IconButton { id: daftarMore; iconName: "more"; tip: "Student list, class export, daftar settings"; implicitWidth: 34; implicitHeight: 34; iconSize: 18; onClicked: root.daftarMenu(daftarMore) }
                     }
                     Rectangle { antialiasing: true;

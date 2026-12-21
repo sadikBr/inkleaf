@@ -32,11 +32,14 @@ QString currentClass(const ed::EditorCore& core, const Meta& meta) {
   return !s.isEmpty() && meta.classes.contains(s) ? s : meta.classes.value(0);
 }
 
-/// A class's lesson page in use: the last with writing on it (else the first); -1 when none.
-int classPage(ed::EditorCore& core, const QString& cls) {
+/// A class's lesson page (or mark sheet, of `term` when it isn't 0) in use: the
+/// last with writing on it (else the first); -1 when none.
+int classPage(ed::EditorCore& core, const QString& cls, int term = 0) {
   int current = -1;
   for (int i = 0; i < int(core.pages.size()); ++i) {
-    if (sectionOf(core, i) != cls || !draw::isLessonTemplate(templateOf(core, i))) continue;
+    // (A daftar tankiit's: its mark sheets.)
+    if (sectionOf(core, i) != cls || !(draw::isLessonTemplate(templateOf(core, i)) || draw::isMarksTemplate(templateOf(core, i)))) continue;
+    if (term && draw::marksTerm(templateOf(core, i)) != term) continue;
     if (current < 0) current = i;
     const ed::Els& els = core.load(i);
     if (std::any_of(els.begin(), els.end(), [](const ed::ElPtr& e) { return !isField(*e); })) current = i;
@@ -127,7 +130,7 @@ QVariantMap pasteStudents(const QString& notebookId, const QString& cls, const Q
   fillStudents(nb, *d, cls, students);
   QVariant first = QVariant::fromValue(nullptr);
   for (const QJsonValue& v : store::pages(nb["id"].toString()))
-    if (v.toObject()["section"].toString() == cls && v.toObject()["template"].toString() == "daftar-students") {
+    if (v.toObject()["section"].toString() == cls && (v.toObject()["template"].toString() == "daftar-students" || draw::isMarksTemplate(v.toObject()["template"].toString()))) {
       first = v.toObject()["id"].toString();
       break;
     }
@@ -135,6 +138,25 @@ QVariantMap pasteStudents(const QString& notebookId, const QString& cls, const Q
 }
 
 QVariant exportPages(ed::EditorCore& core, const Meta& meta, const QString& cls, const QString& term) {
+  if (meta.isTankiit()) {
+    // The cover and title page, then the class's mark sheets (of one term, or both).
+    const int only = term == "s1" ? 1 : term == "s2" ? 2 : 0;
+    QVariantList idx;
+    bool any = false;
+    for (int i = 0; i < int(core.pages.size()); ++i) {
+      const QString t = templateOf(core, i);
+      const int sheet = draw::marksTerm(t);
+      if (t.startsWith("cover") || t == "daftar-tankiit-title") idx << i;
+      else if (sheet && sectionOf(core, i) == cls && (!only || sheet == only)) {
+        idx << i;
+        any = true;
+      }
+    }
+    if (!any) return QVariant::fromValue(nullptr);
+    QString name = cls;
+    name.replace('\\', '-').replace('/', '-');
+    return QVariantMap{{"pages", idx}, {"name", name + (only ? QStringLiteral(" - S%1").arg(only) : QString())}};
+  }
   std::vector<PageInfo> pages;
   for (int i = 0; i < int(core.pages.size()); ++i) {
     PageInfo p{templateOf(core, i), sectionOf(core, i), {}};
@@ -161,6 +183,18 @@ QVariantMap addClassPage(ed::EditorCore& core, const QString& notebookId) {
   const auto d = parseDaftar(nb["meta"]);
   const QString s = core.page()["section"].toString();
   if (!d || s.isEmpty() || !d->classes.contains(s)) return {{"plain", true}};
+  if (d->isTankiit()) {
+    // Another sheet of this term's marks, after the class's last one.
+    const int term = std::max(1, draw::marksTerm(core.page()["template"].toString()));
+    int at = -1;
+    for (const QJsonValue& v : store::pages(notebookId))
+      if (v.toObject()["section"].toString() == s && draw::marksTerm(v.toObject()["template"].toString()) == term) at = v.toObject()["position"].toInt() + 1;
+    QJsonObject page = store::addPage(notebookId, at, draw::marksTemplate(term, d->tests, d->activities, d->average));
+    store::setPageTemplate(page["id"].toString(), draw::marksTemplate(term, d->tests, d->activities, d->average), "#ffffff");
+    store::setPageSection(page["id"].toString(), s);
+    store::saveElements(page["id"].toString(), pageElements(draw::marksTemplate(term, d->tests, d->activities, d->average), *d, s, page["width"].toDouble(), page["height"].toDouble()));
+    return {{"reload", true}, {"pageId", page["id"].toString()}};
+  }
   const QJsonObject page = addLessonPage(nb, *d, s);
   return {{"reload", true}, {"pageId", page["id"].toString()}};
 }
@@ -176,7 +210,7 @@ QVariant runInEditor(ed::EditorCore& core, const QString& fn, const QVariantList
   try {
     if (fn == "newLesson") return newLesson(core, a.value(0).toString(), a.value(1).toString());
     if (fn == "goToClass") {
-      const int i = classPage(core, a.value(0).toString());
+      const int i = classPage(core, a.value(0).toString(), a.value(1).toInt());
       return QVariantMap{{"goTo", i >= 0 ? QVariant(i) : QVariant::fromValue(nullptr)}};
     }
     if (fn == "insertOutline") {

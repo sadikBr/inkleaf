@@ -293,13 +293,25 @@ pub const TEMPLATES: &[&str] = &[
     "cover-terrazzo",
     "cover-sunrise",
     "cover-blueprint",
+    "daftar-tankiit-title",
     "cover-tajlid",
     "cover-andalus",
     "cover-banded",
 ];
 
+/// A daftar tankiit's mark sheet: "daftar-marks-s<1|2>-<1..4>[a][m]" (its term,
+/// tests a term, and whether it has the activities and average columns).
+fn is_marks_template(t: &str) -> bool {
+    let Some(rest) = t.strip_prefix("daftar-marks-s") else { return false };
+    let b = rest.as_bytes();
+    if b.len() < 3 || !(b[0] == b'1' || b[0] == b'2') || b[1] != b'-' || !(b'1'..=b'4').contains(&b[2]) {
+        return false;
+    }
+    matches!(&rest[3..], "" | "a" | "m" | "am")
+}
+
 fn validate_template(t: &str) -> AppResult<()> {
-    if TEMPLATES.contains(&t) {
+    if TEMPLATES.contains(&t) || is_marks_template(t) {
         Ok(())
     } else {
         Err(AppError::Invalid(format!("unknown page template '{t}'")))
@@ -2637,6 +2649,17 @@ fn get_page(conn: &Connection, id: &str) -> AppResult<Page> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn mark_sheets_are_known_templates() {
+        for t in ["daftar-marks-s1-3am", "daftar-marks-s2-1", "daftar-marks-s1-4a", "daftar-marks-s2-2m"] {
+            assert!(validate_template(t).is_ok(), "{t}");
+        }
+        for t in ["daftar-marks-s3-3am", "daftar-marks-s1-5", "daftar-marks-s1-3ma", "daftar-marks-s1-", "daftar-marks-s1-3amx"] {
+            assert!(validate_template(t).is_err(), "{t}");
+        }
+    }
+
     use super::*;
     use serde_json::json;
 

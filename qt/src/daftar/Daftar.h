@@ -38,6 +38,13 @@ struct Meta {
   std::vector<Holiday> holidays;
   /// Colours chosen for classes ({ class: "#rrggbb" }); the others take the palette's.
   QJsonObject classColors;
+  /// "" for a daftar annossous; "tankiit" for a daftar tankiit (دفتر التنقيط, a mark book).
+  QString variant;
+  /// A daftar tankiit's columns, as the teacher chose them: tests (فروض) a term,
+  /// and the integrated activities and the average (all written by hand).
+  int tests = 3;
+  bool activities = true, average = true;
+  bool isTankiit() const { return variant == QStringLiteral("tankiit"); }
   /// The notebook's other settings (its contents, cards…), kept as they are.
   QJsonObject extra;
   QString colorOf(const QString& cls) const;
@@ -131,6 +138,11 @@ QJsonObject addLessonPage(const QJsonObject& nb, const Meta& meta, const QString
 /// from the timetable, and `lines` in the activities), in the next free row of
 /// the class's lesson pages, or on a new one. Returns { pageId, newPage, ids }.
 QJsonObject addLessonOn(const QString& notebookId, const QString& cls, const QDate& date, const QStringList& lines);
+/// Creates a daftar tankiit: cover, title page, and for each class a mark
+/// sheet for each term; returns the notebook.
+QJsonObject createTankiit(const QString& title, const QString& folderId, const QString& coverColor, const Meta& meta, const QString& design = QStringLiteral("zellige"));
+/// A mark sheet's students (number, Massar code, name), from students[offset …].
+std::vector<ed::El> markStudentElements(const std::vector<Student>& students, int offset, double w, double h, const QString& tmpl);
 /// Fills in the cover once its title and date are placed.
 void finishDaftarCover(const QJsonObject& nb, const Meta& meta);
 /// Applies changed details: filled-in values written again, new classes get their sections.

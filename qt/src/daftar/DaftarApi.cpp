@@ -3,6 +3,7 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QtDebug>
+#include <algorithm>
 
 #include "../Core.h"
 #include "../draw/Covers.h"
@@ -43,6 +44,10 @@ daftar::Meta metaFrom(const DaftarApi& api, const QVariantMap& r) {
   m.teacher = trimmed(r.value("teacher"));
   m.payroll = trimmed(r.value("payroll"));
   m.subject = trimmed(r.value("subject"));
+  m.variant = r.value("variant").toString() == QStringLiteral("tankiit") ? QStringLiteral("tankiit") : QString();
+  m.tests = std::clamp(r.value("tests", 3).toInt(), 1, 4);
+  m.activities = r.value("activities", true).toBool();
+  m.average = r.value("average", true).toBool();
   for (const QJsonValue& v : parseArray(r.value("timetable"))) {
     const QJsonObject l = v.toObject();
     if (m.classes.contains(l["cls"].toString())) m.timetable.push_back({l["day"].toInt(), l["start"].toString(), l["end"].toString(), l["cls"].toString()});
@@ -110,7 +115,11 @@ QVariantMap DaftarApi::formValues(const QVariant& meta, const QString& title) co
           {"classes", m ? m->classes.join(", ") : QString()},
           {"timetable", compact(tt)},
           {"holidays", compact(hs)},
-          {"classColors", m ? QString::fromUtf8(QJsonDocument(m->classColors).toJson(QJsonDocument::Compact)) : QStringLiteral("{}")}};
+          {"classColors", m ? QString::fromUtf8(QJsonDocument(m->classColors).toJson(QJsonDocument::Compact)) : QStringLiteral("{}")},
+          {"variant", m ? m->variant : QString()},
+          {"tests", m ? m->tests : 3},
+          {"activities", m ? m->activities : true},
+          {"average", m ? m->average : true}};
 }
 
 QVariant DaftarApi::validate(const QVariantMap& v) const {
@@ -148,7 +157,9 @@ QVariantMap DaftarApi::create(const QVariantMap& values, const QString& folderId
   try {
     const daftar::Meta meta = metaFrom(*this, values);
     const QString title = values.value("title").toString().trimmed();
-    const QJsonObject nb = daftar::createDaftar(title.isEmpty() ? QStringLiteral("دفتر النصوص") : title, folderId, values.value("cover").toString().isEmpty() ? QStringLiteral("#5b2a5e") : values.value("cover").toString(), meta, values.value("design").toString());
+    const QString cover = values.value("cover").toString().isEmpty() ? QStringLiteral("#5b2a5e") : values.value("cover").toString();
+    const QJsonObject nb = meta.isTankiit() ? daftar::createTankiit(title.isEmpty() ? QStringLiteral("دفتر التنقيط") : title, folderId, cover, meta, values.value("design").toString())
+                                            : daftar::createDaftar(title.isEmpty() ? QStringLiteral("دفتر النصوص") : title, folderId, cover, meta, values.value("design").toString());
     try {
       cover::setUpCover(nb);
     } catch (const store::StoreError& e) {

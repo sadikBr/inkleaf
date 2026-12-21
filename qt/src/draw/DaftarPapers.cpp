@@ -1,8 +1,11 @@
 #include "DaftarPapers.h"
 
+#include <QRegularExpression>
 #include <QStringList>
+#include <algorithm>
 #include <cmath>
 #include <functional>
+#include <optional>
 
 #include "../Canvas.h"
 #include "Fonts.h"
@@ -17,10 +20,24 @@ double jsRound(double v) { return std::floor(v + 0.5); }
 const QStringList LESSON_TEMPLATES = {"daftar", "daftar-blue", "daftar-green", "daftar-pink", "daftar-navy", "daftar-orange"};
 const QStringList LESSON_ACCENTS = {"#5b2a5e", "#1f6fd1", "#1f7a4a", "#d1245f", "#2d2f72", "#e0612a"};
 const QString PURPLE = "#5b2a5e", GREEN = "#1f7a4a", ORANGE = "#e0612a", INK = "#1f1d24", MUTED = "#6b6475", GRID = "rgba(70, 70, 90, 0.22)";
-const QStringList DAFTAR_PAGES = {"daftar-title", "daftar-profile", "daftar-profile-2", "daftar-timetable", "daftar-holidays", "daftar-diagnostic", "daftar-students", "daftar-memos", "daftar-absence"};
+const QStringList DAFTAR_PAGES = {"daftar-title", "daftar-tankiit-title", "daftar-profile", "daftar-profile-2", "daftar-timetable", "daftar-holidays", "daftar-diagnostic", "daftar-students", "daftar-memos", "daftar-absence"};
+
+/// A daftar tankiit's mark sheet: "daftar-marks-s<term>-<tests>[a][m]" (a: the
+/// activities column, m: the average column).
+struct MarksSpec {
+  int term = 1, tests = 3;
+  bool activities = true, average = true;
+};
+std::optional<MarksSpec> marksSpec(const QString& t) {
+  static const QRegularExpression re(QStringLiteral("^daftar-marks-s([12])-([1-4])(a?)(m?)$"));
+  const auto m = re.match(t);
+  if (!m.hasMatch()) return std::nullopt;
+  return MarksSpec{m.captured(1).toInt(), m.captured(2).toInt(), !m.captured(3).isEmpty(), !m.captured(4).isEmpty()};
+}
 
 QString accentOf(const QString& t) {
   if (const int i = LESSON_TEMPLATES.indexOf(t); i >= 0) return LESSON_ACCENTS[i];
+  if (const auto m = marksSpec(t)) return m->term == 1 ? "#1f6fd1" : GREEN;
   if (t == "daftar-students") return GREEN;
   if (t == "daftar-memos" || t == "daftar-absence") return ORANGE;
   return PURPLE;
@@ -371,6 +388,32 @@ const QHash<QString, QString>& profileSlots() {
 // --- drawing ------------------------------------------------------------------------
 
 /// Slots by name, remembering the order they were found in.
+/// A mark sheet's table on A4: N°, Massar code and name at fixed widths (so the
+/// names stay put when the columns change), then the marks, then the notes.
+struct MarksBase {
+  std::vector<Col> cols;
+  double top, headH, rowH;
+  int rows;
+};
+MarksBase marksBase(const MarksSpec& m) {
+  MarksBase B;
+  const double total = A4W - 2 * M, fixed = 34 + 100 + 196;
+  const int n = m.tests + (m.activities ? 1 : 0) + (m.average ? 1 : 0);
+  const double markW = std::min(62.0, (total - fixed - 74) / (n + (m.activities ? 0.3 : 0)));
+  B.cols = {{"ر.ت", "N°", 34}, {"رقم مسار", "Massar", 100}, {"الاسم والنسب", "Nom", 196}};
+  for (int k = 1; k <= m.tests; ++k) B.cols.push_back({QStringLiteral("الفرض %1").arg(k), "", markW});
+  if (m.activities) B.cols.push_back({"الأنشطة المندمجة", "", markW * 1.3});
+  if (m.average) B.cols.push_back({"المعدل", "", markW});
+  double used = 0;
+  for (const Col& c : B.cols) used += c.f;
+  B.cols.push_back({"ملاحظات", "", total - used});
+  B.top = 234;
+  B.headH = 48;
+  B.rows = MARKS_ROWS;
+  B.rowH = (A4H - B.top - B.headH - 64) / B.rows;
+  return B;
+}
+
 struct SlotMap {
   QHash<QString, Slot> map;
   QStringList order;
@@ -385,7 +428,7 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
   const QString accent = accentOf(t);
   SlotMap out;
   const double mid = w / 2;
-  if (t == "daftar-title") {
+  if (t == "daftar-title" || t == "daftar-tankiit-title") {
     c.setStroke(tint(accent, 0.35));
     c.setLineWidth(2);
     c.strokeRect(28, 28, w - 56, h - 56);
@@ -401,13 +444,30 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
     star8(c, mid, 330, 13, 0);
     c.setFill(accent);
     c.fill();
-    text(c, "دفتر النصوص", mid, 470, T(82, true, accent, 'c'));
+    text(c, t == "daftar-tankiit-title" ? "دفتر التنقيط" : "دفتر النصوص", mid, 470, T(82, true, accent, 'c'));
     text(c, "خاص بالتعليم العمومي والخصوصي", mid, 600, T(20, true, {}, 'c'));
     out["school"] = field(c, "المؤسسة", w - 70, mid + 20, 860);
     out["teacher"] = field(c, "الأستاذ(ة)", mid - 20, 70, 860);
     out["classes"] = field(c, "القسم", w - 70, mid + 20, 912);
     out["payroll"] = field(c, "رقم التأجير", mid - 20, 70, 912);
     out["year"] = field(c, "الموسم الدراسي", mid + 150, mid - 150, 970);
+  } else if (const auto m = marksSpec(t)) {
+    // A term's marks for one class: the details, then the table (handwritten).
+    topStrip(c, w, accent);
+    heading(c, "ورقة التنقيط", "Relevé de notes", w, 62);
+    const QString term = m->term == 1 ? "الدورة الأولى" : "الدورة الثانية";
+    c.setFill(accent);
+    roundRect(c, mid - 90, 94, 180, 30, 14);
+    c.fill();
+    text(c, term, mid, 115, T(15, true, "#ffffff", 'c'));
+    out["school"] = field(c, "المؤسسة", w - M, mid + 20, 156, 13);
+    out["year"] = field(c, "الموسم الدراسي", mid - 20, M, 156, 13);
+    out["class"] = field(c, "القسم", w - M, mid + 20, 184, 13);
+    out["subject"] = field(c, "المادة", mid - 20, M, 184, 13);
+    out["teacher"] = field(c, "الأستاذ(ة)", w - M, mid + 20, 212, 13);
+    const MarksBase B = marksBase(*m);
+    table(c, B.cols, M, w - M, B.top, B.rowH, B.rows, accent, {B.headH, true, 0});
+    text(c, "توقيع الأستاذ(ة):", w - M, h - 26, T(12.5, true));
   } else if (t == "daftar-profile") {
     heading(c, "بطاقة المعلومات الشخصية للأستاذ(ة)", "Fiche de renseignements de l'enseignant(e)", w, 66);
     c.setStroke(INK);
@@ -570,7 +630,15 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
 }  // namespace
 
 bool isLessonTemplate(const QString& t) { return LESSON_TEMPLATES.contains(t); }
-bool isDaftarTemplate(const QString& t) { return isLessonTemplate(t) || DAFTAR_PAGES.contains(t); }
+bool isMarksTemplate(const QString& t) { return marksSpec(t).has_value(); }
+int marksTerm(const QString& t) {
+  const auto m = marksSpec(t);
+  return m ? m->term : 0;
+}
+QString marksTemplate(int term, int tests, bool activities, bool average) {
+  return QStringLiteral("daftar-marks-s%1-%2%3%4").arg(term).arg(std::clamp(tests, 1, 4)).arg(activities ? "a" : "").arg(average ? "m" : "");
+}
+bool isDaftarTemplate(const QString& t) { return isLessonTemplate(t) || isMarksTemplate(t) || DAFTAR_PAGES.contains(t); }
 QString lessonTemplateFor(int i) { return LESSON_TEMPLATES[((i % 6) + 6) % 6]; }
 
 void drawDaftarPage(Canvas& c, const QString& tmpl, double w, double h, const QString& paper) {
@@ -653,6 +721,11 @@ TimetableLayout timetableLayout(double w, double h) {
   out.from = T.from;
   out.to = T.to;
   return out;
+}
+
+TableLayout marksLayout(const QString& tmpl, double w, double h) {
+  const MarksBase B = marksBase(marksSpec(tmpl).value_or(MarksSpec{}));
+  return scaleTable({columns(B.cols, M, A4W - M), B.top + B.headH, B.rowH, B.rows}, w, h);
 }
 
 std::vector<TableLayout> studentsLayout(double w, double h) {

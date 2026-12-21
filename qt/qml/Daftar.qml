@@ -17,10 +17,28 @@ Item {
     DaftarSetup { id: setup; onFinished: r => root.setupDone(r) }
     property var pending: null
 
-    /** "New daftar": resolves `done(notebook)` once it's made. */
-    function askNew(folderId, done) {
+    /** "New daftar" (`variant` "tankiit": a daftar tankiit): resolves `done(notebook)` once it's made. */
+    function askNew(folderId, done, variant) {
         pending = { isNew: true, folderId: folderId, done: done }
-        setup.show(DaftarApi.formValues(null, "دفتر النصوص"), true)
+        const tankiit = variant === "tankiit"
+        let values = DaftarApi.formValues(null, tankiit ? "دفتر التنقيط" : "دفتر النصوص")
+        // A daftar tankiit starts with the details of the last daftar made (the school,
+        // subject, classes…), so nothing is typed twice. (This year, though.)
+        const last = tankiit ? lastDaftar() : null
+        if (last) values = Object.assign(DaftarApi.formValues(last, values.title), { year: values.year, timetable: "[]", holidays: "[]", tests: 3, activities: true, average: true })
+        values.variant = tankiit ? "tankiit" : ""
+        setup.show(values, true)
+    }
+    /** The details of the daftar edited last (either kind), or null. */
+    function lastDaftar() {
+        let lib = null
+        try { lib = InkleafCore.call("library") } catch (e) { return null }
+        const list = (lib.notebooks || []).filter(n => !n.locked || n.unlocked).sort((a, b) => b.updatedAt - a.updatedAt)
+        for (const n of list) {
+            const m = DaftarApi.info(n.id)
+            if (m) return m
+        }
+        return null
     }
 
     /** Daftar settings for an open daftar. */
