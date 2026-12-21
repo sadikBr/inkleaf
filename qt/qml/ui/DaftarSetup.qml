@@ -54,7 +54,7 @@ Popup {
             : [{ ar: "استعمال الزمن", fr: "Timetable", page: 2 }, { ar: "العطل", fr: "Holidays", page: 3 }])
         return isNew ? s.concat([{ ar: "الغلاف", fr: "Cover", page: 5 }]) : s
     }
-    readonly property bool onCover: (steps[step] || {}).page === 5
+    readonly property bool coverStep: (steps[step] || {}).page === 5
     /// The mark sheet as chosen (its first term), for the preview.
     readonly property string marksTemplate: "daftar-marks-s1-" + tests + (activities ? "a" : "") + (average ? "m" : "")
     readonly property var names: classes.map(c => c.name)
@@ -772,7 +772,7 @@ Popup {
                     Layout.alignment: Qt.AlignTop
                     Layout.preferredWidth: 220; Layout.preferredHeight: 311
                     Shadow { anchors.fill: parent; radius: Theme.radiusSm; level: 3 }
-                    LiveImage { anchors.fill: parent; sourceSize: Qt.size(440, 622); source: root.opened && root.onCover ? root.coverUrl(root.design) : "" }
+                    LiveImage { anchors.fill: parent; sourceSize: Qt.size(440, 622); source: root.opened && root.coverStep ? root.coverUrl(root.design) : "" }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -801,7 +801,7 @@ Popup {
                                         x: (dz.width - 84) / 2; y: 8
                                         width: 84; height: 119
                                         Shadow { anchors.fill: parent; radius: 3; level: 1 }
-                                        LiveImage { anchors.fill: parent; sourceSize: Qt.size(168, 238); source: root.opened && root.onCover ? root.coverUrl(dz.modelData.id) : "" }
+                                        LiveImage { anchors.fill: parent; sourceSize: Qt.size(168, 238); source: root.opened && root.coverStep ? root.coverUrl(dz.modelData.id) : "" }
                                     }
                                     Column {
                                         anchors.top: dzPic.bottom; anchors.topMargin: 6
