@@ -17,6 +17,16 @@ QtObject {
                      accent: "#1f7a5a", accentHover: "#186a4d", accentSoft: Qt.rgba(31 / 255, 122 / 255, 90 / 255, 0.12), accentContrast: "#ffffff", danger: "#c2412d", desk: "#e7e4dc" },
             dark: { bg: "#131412", surface: "#1b1c1a", surface2: "#242522", surface3: "#2d2e2a", border: "#31322e", borderStrong: "#44453f", text: "#ecebe6", muted: "#a19c91",
                     accent: "#5cc796", accentHover: "#78d6aa", accentSoft: Qt.rgba(92 / 255, 199 / 255, 150 / 255, 0.15), accentContrast: "#0c2419", danger: "#ef7c66", desk: "#0e0f0d" }
+        },
+        // Sky blue, after the Azur and Azur dark themes (Omarchy), built around hsl(200, 100%, 50%).
+        // (In the light one the accent is the theme's deeper blue, and muted text a shade darker:
+        // #00aaff on white is too faint for text and for white on a button.)
+        azur: {
+            name: "Azur",
+            light: { bg: "#f4f9fd", surface: "#ffffff", surface2: "#e7f1f8", surface3: "#d9e8f2", border: "#cddee9", borderStrong: "#bcd0dd", text: "#1b3a4f", muted: "#577386",
+                     accent: "#0077cc", accentHover: "#0069b4", accentSoft: Qt.rgba(0, 170 / 255, 1, 0.14), accentContrast: "#ffffff", danger: "#d1345b", desk: "#d9e8f2" },
+            dark: { bg: "#0b1a26", surface: "#102333", surface2: "#172e40", surface3: "#1c3446", border: "#20384b", borderStrong: "#3a566b", text: "#c9e2f2", muted: "#7d9db3",
+                    accent: "#00aaff", accentHover: "#33bbff", accentSoft: Qt.rgba(0, 170 / 255, 1, 0.16), accentContrast: "#04121c", danger: "#ff6b8b", desk: "#08141d" }
         }
     })
     readonly property var colors: (palettes[palette] || palettes.inkleaf)[dark ? "dark" : "light"]
