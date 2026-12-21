@@ -141,7 +141,7 @@ Popup {
         UiSlider {
             id: sl
             Layout.preferredWidth: 160
-            from: 0.25; to: 2; stepSize: 0.05
+            from: 0.25; to: 3; stepSize: 0.05
             value: sp.value
             onMoved: sp.moved(Math.round(value * 100) / 100)
         }

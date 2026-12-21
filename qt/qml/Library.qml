@@ -1138,7 +1138,7 @@ Rectangle {
                         const touchpad = w.pixelDelta.y !== 0
                         if (touchpad) {
                             glide.stop()
-                            grid.contentY = grid.scrollTo(grid.contentY - w.pixelDelta.y * AppSettings.store.touchpadSpeed)
+                            grid.contentY = grid.scrollTo(grid.contentY - w.pixelDelta.y * AppSettings.touchpadScale * AppSettings.store.touchpadSpeed)
                         } else {
                             const from = glide.running ? glide.to : grid.contentY
                             glide.stop()

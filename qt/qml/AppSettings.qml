@@ -37,6 +37,9 @@ QtObject {
         property real wheelSpeed: 1
         property real touchpadSpeed: 1
     }
+    /// Screen pixels scrolled per touchpad pixel at 100% (as InkCanvas's kTouchpadScale):
+    /// a touchpad's pixels are few, and one for one scrolled far too slowly.
+    readonly property real touchpadScale: 3
     readonly property real streamline: smoothingLevels[store.smoothing] ?? 0.38
 
     /// Dark when chosen, or when "system" and the desktop is dark (Qt 6.5+ can tell).

@@ -64,7 +64,8 @@ namespace {
 constexpr float kPageGap = 28;     // page units between pages
 constexpr qreal kPad = 32;         // screen pixels beside the pages
 constexpr qreal kPadTop = 74;      // above them (room for the tool drawer)
-constexpr qreal kPadBottom = 84;   // below them (room for the page controls)
+constexpr qreal kPadBottom = 84;
+constexpr qreal kTouchpadScale = 3;  // screen pixels scrolled per touchpad pixel (at 100%)   // below them (room for the page controls)
 constexpr qreal kMinZoom = 0.25, kMaxZoom = 6;
 constexpr float kLazyPen = 1.1f;   // screen pixels the ink may trail the pen
 constexpr int kMaxTexture = 4096;  // pixels per side of one picture
@@ -4050,7 +4051,9 @@ void InkCanvas::wheelEvent(QWheelEvent* e) {
     m_wheelBoost = std::min(3.5, std::pow(1.25, std::max(0.0, m_wheelNotches - 1)));
     m_lastWheel = now;
   }
-  const QPointF d = touchpad ? QPointF(px) * std::clamp(m_touchpadSpeed, 0.1, 4.0) : QPointF(e->angleDelta()) / 120.0 * 200.0 * m_wheelBoost * std::clamp(m_wheelSpeed, 0.1, 4.0);
+  // (A touchpad's pixels, as Wayland and X11 give them, are few: one for one
+  // scrolled far too slowly, so three for one, times the chosen speed.)
+  const QPointF d = touchpad ? QPointF(px) * kTouchpadScale * std::clamp(m_touchpadSpeed, 0.1, 4.0) : QPointF(e->angleDelta()) / 120.0 * 200.0 * m_wheelBoost * std::clamp(m_wheelSpeed, 0.1, 4.0);
   const QPointF step = (e->modifiers() & Qt::ShiftModifier) ? QPointF(d.y(), 0) : d;
   static const bool trace = qEnvironmentVariableIsSet("INKLEAF_TRACE");
   if (trace) qInfo("wheel angle %d px %d phase %d touchpad %d boost %.2f step %.0f", e->angleDelta().y(), px.y(), int(e->phase()), int(touchpad), m_wheelBoost, step.y());
