@@ -27,6 +27,15 @@ QtObject {
                      accent: "#0077cc", accentHover: "#0069b4", accentSoft: Qt.rgba(0, 170 / 255, 1, 0.14), accentContrast: "#ffffff", danger: "#d1345b", desk: "#d9e8f2" },
             dark: { bg: "#0b1a26", surface: "#102333", surface2: "#172e40", surface3: "#1c3446", border: "#20384b", borderStrong: "#3a566b", text: "#c9e2f2", muted: "#7d9db3",
                     accent: "#00aaff", accentHover: "#33bbff", accentSoft: Qt.rgba(0, 170 / 255, 1, 0.16), accentContrast: "#04121c", danger: "#ff6b8b", desk: "#08141d" }
+        },
+        // Rosé Pine: Dawn for the light one, the main palette for the dark one. (In Dawn the
+        // accent, iris, and muted text are a shade deeper: as they are, too faint to read.)
+        rosepine: {
+            name: "Rosé Pine",
+            light: { bg: "#faf4ed", surface: "#fffaf3", surface2: "#f2e9e1", surface3: "#dfdad9", border: "#e8e2dd", borderStrong: "#cecacd", text: "#575279", muted: "#6f6a8b",
+                     accent: "#7c6c98", accentHover: "#71648f", accentSoft: Qt.rgba(144 / 255, 122 / 255, 169 / 255, 0.16), accentContrast: "#fffaf3", danger: "#9d5f7a", desk: "#f2e9e1" },
+            dark: { bg: "#191724", surface: "#1f1d2e", surface2: "#26233a", surface3: "#2e2b41", border: "#322f45", borderStrong: "#403d52", text: "#e0def4", muted: "#908caa",
+                    accent: "#c4a7e7", accentHover: "#cfb7eb", accentSoft: Qt.rgba(196 / 255, 167 / 255, 231 / 255, 0.16), accentContrast: "#191724", danger: "#eb6f92", desk: "#121019" }
         }
     })
     readonly property var colors: (palettes[palette] || palettes.inkleaf)[dark ? "dark" : "light"]

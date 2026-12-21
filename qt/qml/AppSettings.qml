@@ -27,7 +27,7 @@ QtObject {
         property bool penOnly: false
         /// "light" | "dark" | "system"
         property string theme: "system"
-        /// The colours (Theme.palettes): "inkleaf" | "azur".
+        /// The colours (Theme.palettes): "inkleaf" | "azur" | "rosepine".
         property string palette: "inkleaf"
         /// Where the editor's tools sit: "top" (in the top bar) | "rail" (down the left side).
         property string toolbar: "rail"
