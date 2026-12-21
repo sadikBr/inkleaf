@@ -5,6 +5,10 @@ Updates → What's new) and on its GitHub release. Keep them short, one line
 per change, written for the people using Inkleaf. A release needs its
 section here before it can be published (`scripts/check-version.py`).
 
+## 0.22.15
+
+- Fixed writing in the zoom box with a pen: the strokes no longer run out of the box into a long line across the page.
+
 ## 0.22.14
 
 - Scrolling with a touchpad is three times faster (in notebooks and the library). The speed sliders in Settings → Pen & touch → Scrolling now go up to 300%.
