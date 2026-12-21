@@ -5,6 +5,12 @@ Updates → What's new) and on its GitHub release. Keep them short, one line
 per change, written for the people using Inkleaf. A release needs its
 section here before it can be published (`scripts/check-version.py`).
 
+## 0.22.9
+
+- Back from a notebook takes you to where you were in the library: the same folder, search and place on the shelf, instead of Documents.
+- Tap the notebook's title to go straight to another notebook in the same folder (Rename is there too).
+- Fixed the pages sidebar sometimes not showing a page you'd just added.
+
 ## 0.22.8
 
 - Inkleaf now keeps a log of what it does (never what's in your notes). If something odd happens, open Settings → Updates → Save logs… and send the zip to whoever helps you with Inkleaf.
