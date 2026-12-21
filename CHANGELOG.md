@@ -5,6 +5,10 @@ Updates → What's new) and on its GitHub release. Keep them short, one line
 per change, written for the people using Inkleaf. A release needs its
 section here before it can be published (`scripts/check-version.py`).
 
+## 0.22.13
+
+- Fixed the cover pictures not showing when setting up a new daftar (annossous or tankiit).
+
 ## 0.22.12
 
 - New: the daftar tankiit (دفتر التنقيط), a mark book. Each class gets a mark sheet for each term with its students' names (paste the list from Massar), and the columns you choose: how many tests, and the integrated activities and average columns. Marks are written by hand. It starts with the details of your daftar annossous, so nothing is typed twice.
