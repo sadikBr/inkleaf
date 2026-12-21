@@ -565,8 +565,9 @@ QJsonObject createDaftar(const QString& title, const QString& folderId, const QS
   const QString id = nb["id"].toString();
   const QJsonArray pages = store::pages(id);
   const QJsonObject cover = pages.at(0).toObject(), titlePage = pages.at(1).toObject();
-  // The designs with a panel for the daftar's details (zellige, arabesque, berber).
-  const QString tmpl = design == "arabesque" || design == "berber" ? "cover-" + design : QStringLiteral("cover-zellige");
+  // The designs with a panel for the daftar's details (arabesque: of earlier daftars).
+  static const QStringList panelled = {"zellige", "berber", "tajlid", "andalus", "banded", "arabesque"};
+  const QString tmpl = "cover-" + (panelled.contains(design) ? design : QStringLiteral("zellige"));
   store::setPageTemplate(cover["id"].toString(), tmpl, coverColor);
   store::saveElements(titlePage["id"].toString(), pageElements("daftar-title", meta, QString(), titlePage["width"].toDouble(), titlePage["height"].toDouble()));
   int at = 2;

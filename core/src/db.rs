@@ -293,6 +293,9 @@ pub const TEMPLATES: &[&str] = &[
     "cover-terrazzo",
     "cover-sunrise",
     "cover-blueprint",
+    "cover-tajlid",
+    "cover-andalus",
+    "cover-banded",
 ];
 
 fn validate_template(t: &str) -> AppResult<()> {

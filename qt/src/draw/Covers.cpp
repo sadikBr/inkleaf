@@ -1,5 +1,6 @@
 #include "Covers.h"
 
+#include <QBrush>
 #include <QRegularExpression>
 #include <array>
 #include <cmath>
@@ -482,8 +483,8 @@ void drawDots(Canvas& c, double w, double h, const QString& color) {
 }
 
 /// An eight-pointed star (two overlapping squares), as one closed path.
-void star8(Canvas& c, double cx, double cy, double r, double turn = 0) {
-  const double inner = r * 0.7654;  // the two squares' crossing points
+void star8(Canvas& c, double cx, double cy, double r, double turn = 0, double innerRatio = 0.7654) {
+  const double inner = r * innerRatio;  // 0.7654: the two squares' crossing points
   for (int i = 0; i < 16; i++) {
     const double a = turn + (i * M_PI) / 8;
     const double rr = i % 2 ? inner : r;
@@ -494,55 +495,86 @@ void star8(Canvas& c, double cx, double cy, double r, double turn = 0) {
   c.closePath();
 }
 
-/// Zellige: Moroccan tilework — eight-pointed stars with small diamonds
-/// between them, in tints of the cover colour, around a cream panel.
+/// The daftar covers' cream, and their gold.
+const QString kCream = QStringLiteral("#fffaf0"), kGold = QStringLiteral("#c9a24e"), kGoldLight = QStringLiteral("#e6c97a");
+
+/// The soft drop under a panel: `path` filled a little lower and to the right.
+template <typename Path>
+void panelShadow(Canvas& c, Path path, double dx, double dy, double alpha) {
+  c.save();
+  c.translate(dx, dy);
+  c.beginPath();
+  path();
+  c.setFill(QStringLiteral("rgba(0, 0, 0, %1)").arg(alpha));
+  c.fill();
+  c.restore();
+}
+
+/// A light from the top left over the whole cover (glaze, leather, paper).
+void glaze(Canvas& c, double w, double h, double light, double dark) {
+  QLinearGradient g(0, 0, w, h);
+  g.setColorAt(0, QColor(255, 255, 255, int(255 * light)));
+  g.setColorAt(1, QColor(0, 0, 0, int(255 * dark)));
+  c.setFill(QBrush(g));
+  c.fillRect(0, 0, w, h);
+}
+
+/// Zellige: the star-and-cross tilework of Fez, glazed — stars in the cover
+/// colour with gold hearts, crosses a shade deeper, white grout between —
+/// around a cream panel with star rosettes at its corners.
 void drawZellige(Canvas& c, double w, double h, const QString& color) {
-  const double g = std::max(56.0, w * 0.12);
+  const double g = std::max(64.0, w * 0.116);
   const double ox = std::fmod(w, g) / 2, oy = std::fmod(h, g) / 2;
-  c.beginPath();
-  for (double y = oy; y <= h + g; y += g)
-    for (double x = ox; x <= w + g; x += g) star8(c, x, y, g * 0.4, M_PI / 8);
-  c.setFill(shade(color, 0.18));
-  c.fill();
-  c.beginPath();
-  for (double y = oy; y <= h + g; y += g)
-    for (double x = ox; x <= w + g; x += g) star8(c, x, y, g * 0.22, 0);
-  c.setFill(shade(color, -0.12));
-  c.fill();
-  c.beginPath();
-  for (double y = oy + g / 2; y <= h + g; y += g)
-    for (double x = ox + g / 2; x <= w + g; x += g) {
-      const double d = g * 0.13;
-      c.moveTo(x, y - d);
-      c.lineTo(x + d, y);
-      c.lineTo(x, y + d);
-      c.lineTo(x - d, y);
+  c.setFill(shade(color, -0.28));  // the crosses
+  c.fillRect(0, 0, w, h);
+  for (double y = oy - g; y <= h + g; y += g)
+    for (double x = ox - g; x <= w + g; x += g) {
+      c.beginPath();
+      star8(c, x, y, g * 0.5, M_PI / 8, 0.72);
+      c.setFill(color);
+      c.fill();
+      c.setLineWidth(std::max(2.0, g * 0.033));
+      c.setStroke("#fbf3e4");
+      c.stroke();
+      c.beginPath();
+      star8(c, x, y, g * 0.2, 0, 0.72);
+      c.setFill(kGoldLight);
+      c.fill();
+      c.beginPath();
+      c.arc(x, y, g * 0.07, 0, 2 * M_PI);
+      c.setFill(shade(color, -0.35));
+      c.fill();
+      // A small square tile where four crosses meet.
+      const double s = g * 0.1, cx = x + g / 2, cy = y + g / 2;
+      c.beginPath();
+      c.moveTo(cx, cy - s);
+      c.lineTo(cx + s, cy);
+      c.lineTo(cx, cy + s);
+      c.lineTo(cx - s, cy);
       c.closePath();
+      c.setFill(shade(color, 0.55));
+      c.fill();
     }
-  c.setFill(shade(color, 0.42));
-  c.fill();
-  // The panel: soft drop, cream face, double border in the cover colour.
+  glaze(c, w, h, 0.1, 0.1);
   const Box p = zelligePanel(w, h);
-  c.setFill("rgba(0, 0, 0, 0.16)");
-  c.fillRect(p.x + 3, p.y + 5, p.w, p.h);
-  c.setFill("#fffaf0");
+  panelShadow(c, [&] { c.rect(p.x, p.y, p.w, p.h); }, 3, 6, 0.18);
+  c.setFill(kCream);
   c.fillRect(p.x, p.y, p.w, p.h);
-  c.setStroke(shade(color, -0.2));
+  c.setStroke(shade(color, -0.25));
   c.setLineWidth(3);
-  c.strokeRect(p.x + 10, p.y + 10, p.w - 20, p.h - 20);
+  c.strokeRect(p.x + 12, p.y + 12, p.w - 24, p.h - 24);
   c.setLineWidth(1);
-  c.strokeRect(p.x + 16, p.y + 16, p.w - 32, p.h - 32);
-  // A star at the top of the panel, and one at the bottom.
-  for (double cy : {p.y + 10, p.y + p.h - 10}) {
+  c.strokeRect(p.x + 19, p.y + 19, p.w - 38, p.h - 38);
+  for (const QPointF& at : {QPointF(p.x + 12, p.y + 12), QPointF(p.x + p.w - 12, p.y + 12), QPointF(p.x + 12, p.y + p.h - 12), QPointF(p.x + p.w - 12, p.y + p.h - 12)}) {
     c.beginPath();
-    star8(c, p.x + p.w / 2, cy, 15, M_PI / 8);
-    c.setFill("#fffaf0");
+    star8(c, at.x(), at.y(), 16, M_PI / 8);
+    c.setFill(kCream);
     c.fill();
     c.setLineWidth(2);
-    c.setStroke(shade(color, -0.2));
+    c.setStroke(shade(color, -0.25));
     c.stroke();
     c.beginPath();
-    star8(c, p.x + p.w / 2, cy, 7, 0);
+    star8(c, at.x(), at.y(), 7, 0);
     c.setFill(color);
     c.fill();
   }
@@ -616,89 +648,345 @@ void drawArabesque(Canvas& c, double w, double h, const QString& color) {
   c.fill();
 }
 
-/// Berber: bands of an Amazigh rug — stripes, zigzags and lozenges in the
-/// cover colour, cream, saffron and near-black — around a cream panel.
-void drawBerber(Canvas& c, double w, double h, const QString& color) {
-  const QString cream = "#f3e7d0", dark = shade(color, -0.55), saffron = "#e1a53c", deep = shade(color, -0.2);
-  const double u = std::max(10.0, w * 0.016);
-  auto band = [&](double y, double hh, const QString& f) { c.setFill(f); c.fillRect(0, y, w, hh); };
-  double y = 0;
-  int k = 0;
-  while (y < h) {
-    band(y, u * 0.6, dark);
-    band(y + u * 0.6, u * 0.4, cream);
-    y += u;
-    // Zigzag band.
-    const double zh = u * 3;
-    band(y, zh, k % 2 ? deep : color);
-    c.beginPath();
-    const double step = zh * 1.2;
-    c.moveTo(0, y + zh);
-    for (double x = 0; x <= w + step; x += step) {
-      c.lineTo(x + step / 2, y + zh * 0.25);
-      c.lineTo(x + step, y + zh);
-    }
-    c.lineTo(w + step, y + zh);
-    c.closePath();
-    c.setFill(k % 2 ? saffron : cream);
-    c.fill();
-    y += zh;
-    band(y, u * 0.4, cream);
-    band(y + u * 0.4, u * 0.6, dark);
-    y += u;
-    // Lozenge band.
-    const double lh = u * 4;
-    band(y, lh, k % 2 ? color : deep);
-    c.beginPath();
-    const double lw = lh * 1.1;
-    for (double x = lw / 2; x <= w + lw; x += lw) {
-      c.moveTo(x, y + lh * 0.12);
-      c.lineTo(x + lw * 0.42, y + lh / 2);
-      c.lineTo(x, y + lh * 0.88);
-      c.lineTo(x - lw * 0.42, y + lh / 2);
-      c.closePath();
-    }
-    c.setFill(cream);
-    c.fill();
-    c.beginPath();
-    for (double x = lw / 2; x <= w + lw; x += lw) {
-      c.moveTo(x, y + lh * 0.32);
-      c.lineTo(x + lw * 0.2, y + lh / 2);
-      c.lineTo(x, y + lh * 0.68);
-      c.lineTo(x - lw * 0.2, y + lh / 2);
-      c.closePath();
-    }
-    c.setFill(k % 2 ? dark : saffron);
-    c.fill();
-    y += lh;
-    band(y, u * 1.4, k % 2 ? deep : color);
-    y += u * 1.4;
-    k++;
+/// The yaz (ⵣ), the Amazigh sign: a stroke with two arms curving out each side.
+void yaz(Canvas& c, double x, double y, double s) {
+  c.moveTo(x, y - s);
+  c.lineTo(x, y + s);
+  for (const double d : {-1.0, 1.0}) {
+    c.moveTo(x - s * 0.7, y + d * s);
+    c.quadraticCurveTo(x - s * 0.15, y + d * s * 0.45, x, y + d * s * 0.3);
+    c.quadraticCurveTo(x + s * 0.15, y + d * s * 0.45, x + s * 0.7, y + d * s);
   }
-  // Fringe-like shading at the edges.
-  c.setFill("rgba(0, 0, 0, 0.12)");
-  c.fillRect(0, 0, w * 0.02, h);
-  c.fillRect(w * 0.98, 0, w * 0.02, h);
-  // The panel, edged with small triangles.
+}
+
+/// Berber: an Amazigh rug — a woven cream field of lozenges, and bands at the
+/// top and bottom with the yaz in diamonds, saffron triangles and fringes.
+void drawBerber(Canvas& c, double w, double h, const QString& color) {
+  const QString dark = shade(color, -0.6), saffron = "#dfa03a", cream = "#f4e6cc";
+  c.setFill(cream);
+  c.fillRect(0, 0, w, h);
+  // Woven: fine threads across.
+  for (double y = 0; y < h; y += 4) {
+    c.setFill(int(y) % 8 ? "rgba(0, 0, 0, 0.025)" : "rgba(255, 255, 255, 0.05)");
+    c.fillRect(0, y, w, 2);
+  }
+  // The field: big lozenges, lines only.
+  const double lw = w * 0.166, lh = lw * 1.33;
+  c.beginPath();
+  int row = 0;
+  for (double y = 0; y <= h + lh; y += lh, ++row)
+    for (double x = row % 2 ? lw / 2 : 0; x <= w + lw; x += lw) {
+      c.moveTo(x, y - lh / 2);
+      c.lineTo(x + lw / 2, y);
+      c.lineTo(x, y + lh / 2);
+      c.lineTo(x - lw / 2, y);
+      c.closePath();
+    }
+  c.setStroke(shade(color, 0.55));
+  c.setLineWidth(6);
+  c.stroke();
+  const double bh = std::max(110.0, h * 0.134);
+  auto band = [&](double y0, bool bottom) {
+    c.setFill(color);
+    c.fillRect(0, y0, w, bh);
+    c.setFill(dark);
+    c.fillRect(0, y0 + (bottom ? bh - 14 : 0), w, 14);
+    // Triangles along the inner edge.
+    const double t = 36, ty = bottom ? y0 + 18 : y0 + bh - 18;
+    c.beginPath();
+    for (double x = 0; x < w + t; x += t) {
+      c.moveTo(x, ty);
+      c.lineTo(x + t / 2, ty + (bottom ? 22 : -22));
+      c.lineTo(x + t, ty);
+    }
+    c.setFill(saffron);
+    c.fill();
+    // Diamonds with the yaz, and small saffron ones between.
+    const double my = y0 + bh / 2 + (bottom ? 6 : -6), d = 34;
+    for (double x = 60; x < w; x += 112) {
+      c.beginPath();
+      c.moveTo(x, my - d);
+      c.lineTo(x + d * 0.9, my);
+      c.lineTo(x, my + d);
+      c.lineTo(x - d * 0.9, my);
+      c.closePath();
+      c.setFill(cream);
+      c.fill();
+      c.beginPath();
+      yaz(c, x, my, 15);
+      c.setStroke(dark);
+      c.setLineWidth(4.5);
+      c.setLineCap("round");
+      c.stroke();
+      c.beginPath();
+      c.moveTo(x + 56, my - 10);
+      c.lineTo(x + 66, my);
+      c.lineTo(x + 56, my + 10);
+      c.lineTo(x + 46, my);
+      c.closePath();
+      c.setFill(saffron);
+      c.fill();
+    }
+    // The fringe.
+    const double fy = bottom ? y0 + bh : y0;
+    c.beginPath();
+    for (double x = 6; x < w; x += 10) {
+      c.moveTo(x, fy);
+      c.lineTo(x + (int(x) % 20 ? 1 : -1), fy + (bottom ? 14 : -14));
+    }
+    c.setStroke(cream);
+    c.setLineWidth(3);
+    c.stroke();
+  };
+  band(14, false);
+  band(h - 14 - bh, true);
   const Box p = zelligePanel(w, h);
-  c.setFill("rgba(0, 0, 0, 0.2)");
-  c.fillRect(p.x + 3, p.y + 6, p.w, p.h);
-  c.setFill("#fffaf0");
+  panelShadow(c, [&] { c.rect(p.x, p.y, p.w, p.h); }, 3, 6, 0.14);
+  c.setFill(kCream);
   c.fillRect(p.x, p.y, p.w, p.h);
   c.setStroke(dark);
   c.setLineWidth(2);
   c.strokeRect(p.x + 12, p.y + 12, p.w - 24, p.h - 24);
+  const double t = 12;
   c.beginPath();
-  const double t = 9;
   for (double x = p.x + 12; x + t <= p.x + p.w - 12; x += t) {
     c.moveTo(x, p.y + 12);
-    c.lineTo(x + t / 2, p.y + 12 + t * 0.8);
+    c.lineTo(x + t / 2, p.y + 21);
     c.lineTo(x + t, p.y + 12);
     c.moveTo(x, p.y + p.h - 12);
-    c.lineTo(x + t / 2, p.y + p.h - 12 - t * 0.8);
+    c.lineTo(x + t / 2, p.y + p.h - 21);
     c.lineTo(x + t, p.y + p.h - 12);
   }
   c.setFill(color);
+  c.fill();
+}
+
+/// The leather-and-gold cover's label: inside the panel, under the sun.
+Box tajlidLabel(double w, double h) {
+  const Box p = zelligePanel(w, h);
+  return {p.x + 20, p.y + 58, p.w - 40, p.h - 70};
+}
+
+/// Leather and gold (tajlid): a bound book in a deep shade of the cover colour,
+/// its grain, a gold-tooled border of small stars, corner pieces, and a gold
+/// sun (shamsa) over a cream label.
+void drawTajlid(Canvas& c, double w, double h, const QString& color) {
+  const QString base = shade(color, -0.42);
+  c.setFill(base);
+  c.fillRect(0, 0, w, h);
+  QRadialGradient light(QPointF(w / 2, h / 2), h * 0.75, QPointF(w * 0.4, h * 0.35));
+  light.setColorAt(0, QColor(255, 255, 255, 26));
+  light.setColorAt(1, QColor(0, 0, 0, 64));
+  c.setFill(QBrush(light));
+  c.fillRect(0, 0, w, h);
+  // The grain.
+  Rng rand(7);
+  for (int i = 0; i < 2400; i++) {
+    c.setFill(rand() > 0.5 ? "rgba(255, 255, 255, 0.03)" : "rgba(0, 0, 0, 0.05)");
+    c.fillRect(rand() * w, rand() * h, 2 + rand() * 3, 1 + rand() * 2);
+  }
+  // The tooled border: two gold lines, small stars between.
+  const double m1 = 34, m2 = 58, mid = (m1 + m2) / 2;
+  c.setStroke(kGold);
+  c.setLineWidth(2.5);
+  c.strokeRect(m1, m1, w - 2 * m1, h - 2 * m1);
+  c.setLineWidth(1.5);
+  c.strokeRect(m2, m2, w - 2 * m2, h - 2 * m2);
+  c.beginPath();
+  for (double x = m2; x <= w - m2; x += 22) {
+    star8(c, x, mid, 5.5);
+    star8(c, x, h - mid, 5.5);
+  }
+  for (double y = m2 + 22; y <= h - m2 - 22; y += 22) {
+    star8(c, mid, y, 5.5);
+    star8(c, w - mid, y, 5.5);
+  }
+  c.setFill(kGold);
+  c.fill();
+  // Corner pieces: quarter medallions.
+  const double r = std::min(92.0, w * 0.116);
+  const std::array<std::array<double, 3>, 4> corners = {{{m2, m2, 0}, {w - m2, m2, M_PI / 2}, {w - m2, h - m2, M_PI}, {m2, h - m2, -M_PI / 2}}};
+  for (const auto& k : corners) {
+    c.save();
+    c.translate(k[0], k[1]);
+    c.rotate(k[2]);
+    c.beginPath();
+    c.moveTo(0, 0);
+    c.lineTo(r, 0);
+    c.bezierCurveTo(r, r * 0.37, r * 0.67, r * 0.72, 0, r);
+    c.closePath();
+    c.setFill("rgba(0, 0, 0, 0.18)");
+    c.fill();
+    c.setStroke(kGold);
+    c.setLineWidth(2);
+    c.stroke();
+    c.beginPath();
+    star8(c, r * 0.33, r * 0.33, r * 0.16, M_PI / 8);
+    c.setFill(kGold);
+    c.fill();
+    c.restore();
+  }
+  // The sun over the label.
+  const Box p = zelligePanel(w, h);
+  const double sx = w / 2, sy = p.y - 2;
+  c.beginPath();
+  for (int i = 0; i < 32; i++) {
+    const double a = i * M_PI / 16, rr = i % 2 ? 54 : 68;
+    if (i == 0) c.moveTo(sx + rr, sy);
+    else c.lineTo(sx + std::cos(a) * rr, sy + std::sin(a) * rr);
+  }
+  c.closePath();
+  c.setFill(kGold);
+  c.fill();
+  c.beginPath();
+  c.arc(sx, sy, 46, 0, 2 * M_PI);
+  c.setFill(base);
+  c.fill();
+  c.setStroke(kGoldLight);
+  c.setLineWidth(2);
+  c.stroke();
+  c.beginPath();
+  star8(c, sx, sy, 30, M_PI / 8);
+  c.setFill(kGold);
+  c.fill();
+  c.beginPath();
+  star8(c, sx, sy, 12, 0);
+  c.setFill(base);
+  c.fill();
+  // The label: cream, framed in gold.
+  const Box q = tajlidLabel(w, h);
+  panelShadow(c, [&] { c.rect(q.x, q.y, q.w, q.h); }, 2, 4, 0.3);
+  c.setFill("#fbf2de");
+  c.fillRect(q.x, q.y, q.w, q.h);
+  c.setStroke(kGold);
+  c.setLineWidth(3);
+  c.strokeRect(q.x + 9, q.y + 9, q.w - 18, q.h - 18);
+  c.setLineWidth(1);
+  c.strokeRect(q.x + 15, q.y + 15, q.w - 30, q.h - 30);
+}
+
+/// A climbing vine (tawriq): an S-curve with a curl and a leaf at each turn.
+/// `side` is which way it first bends (1: right, -1: left).
+void vine(Canvas& c, double x0, double y0, int turns, double side) {
+  c.beginPath();
+  c.moveTo(x0, y0);
+  for (int k = 0; k < turns; k++) {
+    const double y = y0 + k * 120, s = (k % 2 ? 1 : -1) * side;
+    c.bezierCurveTo(x0 + s * 40, y + 30, x0 + s * 40, y + 90, x0, y + 120);
+  }
+  c.stroke();
+  for (int k = 0; k < turns; k++) {
+    const double y = y0 + k * 120 + 60, s = (k % 2 ? 1 : -1) * side, bx = x0 + s * 30;
+    c.beginPath();
+    c.moveTo(bx, y);
+    c.bezierCurveTo(bx + s * 30, y - 10, bx + s * 36, y + 26, bx + s * 18, y + 24);
+    c.bezierCurveTo(bx + s * 6, y + 22, bx + s * 10, y + 10, bx + s * 18, y + 12);
+    c.stroke();
+    const double lx = x0 - s * 6, ly = y + 20;
+    c.beginPath();
+    c.moveTo(lx, ly);
+    c.quadraticCurveTo(lx - s * 30, ly - 26, lx - s * 54, ly - 6);
+    c.quadraticCurveTo(lx - s * 28, ly + 8, lx, ly);
+    c.fill();
+  }
+}
+
+/// Andalusian: gold vines and leaves climbing both sides of a deep cover,
+/// tiny gold stars, a band of small arches at the top and the bottom.
+void drawAndalus(Canvas& c, double w, double h, const QString& color) {
+  c.setFill(shade(color, -0.2));
+  c.fillRect(0, 0, w, h);
+  QLinearGradient g(0, 0, 0, h);
+  g.setColorAt(0, QColor(255, 255, 255, 20));
+  g.setColorAt(1, QColor(0, 0, 0, 31));
+  c.setFill(QBrush(g));
+  c.fillRect(0, 0, w, h);
+  Rng rand(3);
+  c.beginPath();
+  for (int i = 0; i < 140; i++) star8(c, rand() * w, rand() * h, 2 + rand() * 2.5);
+  c.setFill("rgba(230, 201, 122, 0.45)");
+  c.fill();
+  c.setStroke(kGold);
+  c.setFill(kGold);
+  c.setLineWidth(3);
+  c.setLineCap("round");
+  const int turns = int(std::ceil((h - 40) / 120.0));
+  vine(c, 48, 40, turns, 1);
+  vine(c, w - 48, 40, turns, -1);
+  c.setLineWidth(2);
+  for (const double y : {86.0, h - 86}) {
+    c.beginPath();
+    for (double x = 96; x < w - 96; x += 40) {
+      c.moveTo(x, y);
+      c.quadraticCurveTo(x + 20, y + (y < h / 2 ? -26 : 26), x + 40, y);
+    }
+    c.stroke();
+  }
+  const Box p = zelligePanel(w, h);
+  panelShadow(c, [&] { c.roundRect(p.x, p.y, p.w, p.h, QJSValue(6)); }, 3, 6, 0.22);
+  c.beginPath();
+  c.roundRect(p.x, p.y, p.w, p.h, QJSValue(6));
+  c.setFill(kCream);
+  c.fill();
+  c.setStroke(kGold);
+  c.setLineWidth(2.5);
+  c.strokeRect(p.x + 12, p.y + 12, p.w - 24, p.h - 24);
+  c.beginPath();
+  star8(c, w / 2, p.y + 12, 13, M_PI / 8);
+  c.setFill(kCream);
+  c.fill();
+  c.setStroke(kGold);
+  c.setLineWidth(2);
+  c.stroke();
+  c.beginPath();
+  star8(c, w / 2, p.y + 12, 6);
+  c.setFill(kGold);
+  c.fill();
+}
+
+/// Modern: the cover colour, a rounded cream panel with a thin gold line, and
+/// one band of zellige near the bottom.
+void drawBanded(Canvas& c, double w, double h, const QString& color) {
+  glaze(c, w, h, 0.1, 0.12);
+  const double bh = std::max(80.0, h * 0.098), by = h - bh - std::max(30.0, h * 0.036), g = bh / 2;
+  c.save();
+  c.beginPath();
+  c.rect(0, by, w, bh);
+  c.clip();
+  c.setFill(shade(color, -0.3));
+  c.fillRect(0, by, w, bh);
+  for (double y = by + bh / 2 - g; y <= by + bh + g; y += g)
+    for (double x = std::fmod(w, g) / 2; x <= w + g; x += g) {
+      c.beginPath();
+      star8(c, x, y, g * 0.48, M_PI / 8, 0.72);
+      c.setFill(shade(color, 0.12));
+      c.fill();
+      c.setStroke("rgba(255, 250, 240, 0.8)");
+      c.setLineWidth(2);
+      c.stroke();
+      c.beginPath();
+      star8(c, x, y, g * 0.18);
+      c.setFill(kGoldLight);
+      c.fill();
+    }
+  c.restore();
+  c.setFill(kGold);
+  c.fillRect(0, by - 3, w, 3);
+  c.fillRect(0, by + bh, w, 3);
+  const Box p = zelligePanel(w, h);
+  panelShadow(c, [&] { c.roundRect(p.x, p.y, p.w, p.h, QJSValue(22)); }, 0, 10, 0.18);
+  c.beginPath();
+  c.roundRect(p.x, p.y, p.w, p.h, QJSValue(22));
+  c.setFill(kCream);
+  c.fill();
+  c.beginPath();
+  c.roundRect(p.x + 14, p.y + 14, p.w - 28, p.h - 28, QJSValue(12));
+  c.setStroke(kGold);
+  c.setLineWidth(1.5);
+  c.stroke();
+  c.beginPath();
+  star8(c, w / 2, p.y + 14, 9, M_PI / 8);
+  c.setFill(kGold);
   c.fill();
 }
 
@@ -912,8 +1200,9 @@ const std::vector<CoverDesign>& coverDesigns() {
       {"classic", "Classic", "cover"},     {"minimal", "Minimal", "cover-minimal"}, {"geometric", "Geometric", "cover-geometric"},
       {"waves", "Waves", "cover-waves"},   {"marble", "Marble", "cover-marble"},   {"leather", "Leather", "cover-leather"},
       {"kraft", "Kraft", "cover-kraft"},   {"dots", "Dots", "cover-dots"},         {"zellige", "Zellige", "cover-zellige"},
-      {"arabesque", "Arabesque", "cover-arabesque"}, {"berber", "Berber rug", "cover-berber"}, {"botanical", "Botanical", "cover-botanical"},
+      {"arabesque", "Arabesque", "cover-arabesque"}, {"berber", "Amazigh rug", "cover-berber"}, {"botanical", "Botanical", "cover-botanical"},
       {"terrazzo", "Terrazzo", "cover-terrazzo"},    {"sunrise", "Sunrise", "cover-sunrise"},  {"blueprint", "Blueprint", "cover-blueprint"},
+      {"tajlid", "Leather & gold", "cover-tajlid"},  {"andalus", "Andalusian", "cover-andalus"}, {"banded", "Modern zellige", "cover-banded"},
   };
   return d;
 }
@@ -987,6 +1276,12 @@ CoverText coverText(const QString& design, double w, double h) {
     const Box p = zelligePanel(w, h);
     return {{p.x + 34, p.y + 60, p.w - 68, std::min(120.0, p.h * 0.17)}, {p.x + 30, p.y + p.h - 60, p.w - 60, 0}, "center", darkTitle, darkDate, "sans", 44, 16};
   }
+  if (design == "tajlid" || design == "andalus" || design == "banded") {
+    const Box p = zelligePanel(w, h);
+    // (Leather and gold: inside its label, which starts lower.)
+    const double top = design == "tajlid" ? tajlidLabel(w, h).y + 30 : p.y + 62;
+    return {{p.x + 30, top, p.w - 60, std::min(116.0, p.h * 0.16)}, {p.x + 30, p.y + p.h - 58, p.w - 60, 0}, "center", darkTitle, darkDate, "sans", 44, 16};
+  }
   if (design == "botanical") {
     const Box p = botanicalLabel(w, h);
     return {{p.x + 28, p.y + 34, p.w - 56, p.h * 0.6 - 30}, {p.x + 28, p.y + p.h * 0.7, p.w - 56, 0}, "center", darkTitle, darkDate, "sans", 40, 16};
@@ -1029,6 +1324,9 @@ void drawCoverDesign(Canvas& c, const QString& tmpl, double w, double h, const Q
   else if (d == "zellige") drawZellige(c, w, h, color);
   else if (d == "arabesque") drawArabesque(c, w, h, color);
   else if (d == "berber") drawBerber(c, w, h, color);
+  else if (d == "tajlid") drawTajlid(c, w, h, color);
+  else if (d == "andalus") drawAndalus(c, w, h, color);
+  else if (d == "banded") drawBanded(c, w, h, color);
   else if (d == "botanical") drawBotanical(c, w, h, color);
   else if (d == "terrazzo") drawTerrazzo(c, w, h, color);
   else if (d == "sunrise") drawSunrise(c, w, h, color);

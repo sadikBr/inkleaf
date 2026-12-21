@@ -25,7 +25,8 @@ Popup {
     property string cover: "#5b2a5e"
     /// The cover's pattern: the designs with a panel for the daftar's details.
     property string design: "zellige"
-    readonly property var designs: [{ id: "zellige", ar: "زليج", fr: "Zellige" }, { id: "arabesque", ar: "أرابيسك", fr: "Arabesque" }, { id: "berber", ar: "زربية أمازيغية", fr: "Berber rug" }]
+    readonly property var designs: [{ id: "zellige", ar: "زليج", fr: "Zellige" }, { id: "berber", ar: "زربية أمازيغية", fr: "Amazigh rug" },
+                                    { id: "tajlid", ar: "جلد وذهب", fr: "Leather & gold" }, { id: "andalus", ar: "أندلسي", fr: "Andalusian" }, { id: "banded", ar: "عصري", fr: "Modern" }]
     function coverUrl(d) { return "image://cover/" + d + "/" + cover.replace("#", "") + "/0/" + encodeURIComponent(v.title || "دفتر النصوص") }
     property string error: ""
 
@@ -724,15 +725,17 @@ Popup {
                     Layout.topMargin: 22
                     spacing: 12
                     Both { ar: "الزخرفة"; fr: "Pattern" }
-                    RowLayout {
-                        spacing: 10
+                    // (Wraps onto a second row in a narrow window.)
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
                         Repeater {
                             model: root.designs
                             delegate: AbstractButton {
                                 id: dz
                                 required property var modelData
                                 readonly property bool on: root.design === modelData.id
-                                implicitWidth: 112; implicitHeight: 186
+                                width: 104; height: 186
                                 hoverEnabled: true
                                 onClicked: root.design = modelData.id
                                 background: Square { color: dz.on ? Theme.accentSoft : dz.hovered ? Theme.surface2 : "transparent"; border.width: 1.5; border.color: dz.on ? Theme.accent : "transparent" }
