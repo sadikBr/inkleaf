@@ -6,7 +6,8 @@ import Inkleaf
 
 Popup {
     id: root
-    /// [{ id, icon, title, sub, key?, tint?, action }]
+    /// [{ id, icon, title, sub, key?, tint?, group?, action }]: a line between
+    /// one group and the next.
     property var options: []
     parent: Overlay.overlay
     width: 340
@@ -19,10 +20,11 @@ Popup {
     Overlay.modal: Item {}
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
 
+    function breaksAt(i, list) { return i > 0 && (list[i].group || "") !== (list[i - 1].group || "") }
     function show(anchor, list) {
         options = list
         const p = anchor.mapToItem(parent, 0, 0)
-        const h = list.length * 60 + 12
+        const h = list.length * 60 + list.filter((o, i) => i > 0 && breaksAt(i, list)).length * 9 + 12
         const below = p.y + anchor.height + 8 + h < parent.height
         x = Math.max(8, Math.min(parent.width - width - 8, p.x))
         y = below ? p.y + anchor.height + 8 : Math.max(8, p.y - 8 - h)
@@ -42,17 +44,32 @@ Popup {
         spacing: 0
         Repeater {
             model: root.options
-            delegate: CreateItem {
+            delegate: ColumnLayout {
+                id: entry
                 required property var modelData
                 required property int index
                 Layout.fillWidth: true
-                option: modelData
-                focus: index === 0
-                Keys.onDownPressed: nextItemInFocusChain().forceActiveFocus()
-                Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus()
-                onClicked: {
-                    root.close()
-                    Qt.callLater(modelData.action)
+                spacing: 0
+                Rectangle {
+                    visible: root.breaksAt(entry.index, root.options)
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 10
+                    Layout.rightMargin: 10
+                    Layout.topMargin: 4
+                    Layout.bottomMargin: 4
+                    implicitHeight: 1
+                    color: Theme.border
+                }
+                CreateItem {
+                    Layout.fillWidth: true
+                    option: entry.modelData
+                    focus: entry.index === 0
+                    Keys.onDownPressed: nextItemInFocusChain().forceActiveFocus()
+                    Keys.onUpPressed: nextItemInFocusChain(false).forceActiveFocus()
+                    onClicked: {
+                        root.close()
+                        Qt.callLater(entry.modelData.action)
+                    }
                 }
             }
         }

@@ -48,6 +48,7 @@ var paths = {
  "zoomOut": "<circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"M21 21l-4.3-4.3M8 11h6\"/>",
  "fit": "<path d=\"M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5\"/>",
  "sort": "<path d=\"M7 4v16M3.5 16.5L7 20l3.5-3.5\"/><path d=\"M14 6h7M14 11h5M14 16h3\"/>",
+ "whiteboard": "<rect x=\"3\" y=\"3.5\" width=\"18\" height=\"12.5\" rx=\"1.6\"/><path d=\"M7 20.5l2-4.5M17 20.5l-2-4.5M12 16v2.5\"/><path d=\"M6.8 11.6c1.3-2.6 2.6-3.6 3.6-2.2s1.6 1.4 3.2-1.2 2.4-1.2 3.6.4\"/>",
  "sidebar": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2.5\"/><path d=\"M9 4v16\"/>",
  "focus": "<path d=\"M4 9V5a1 1 0 011-1h4M15 4h4a1 1 0 011 1v4M20 15v4a1 1 0 01-1 1h-4M9 20H5a1 1 0 01-1-1v-4\"/>",
  "keyboard": "<rect x=\"2.5\" y=\"6\" width=\"19\" height=\"12\" rx=\"2.5\"/><path d=\"M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7.5 14h9\"/>",

@@ -363,12 +363,13 @@ Rectangle {
     function createOptions() {
         const fid = folderId || null
         return [
+            // The kinds to write in (the general first), then the others (group "more"), after a line.
             { id: "notebook", icon: "book", title: "Notebook", sub: "Cover, paper and page size", key: "N", action: () => newNotebook(fid) },
-            { id: "daftar", icon: "docs", title: "Daftar annossous", sub: "Lesson log for your classes", tint: "#7c3aed", action: () => daftarUi.askNew(fid, nb => root.openRequested(nb.id, nb.title)) },
-            { id: "pdf", icon: "page", title: "Import PDFs", sub: "One or several, to write on", tint: "#dc2626", action: () => { pdfDialog.folder = fid; pdfDialog.open() } },
-            { id: "folder", icon: "folder", title: "Folder", sub: "Group your documents", tint: "#ca8a04", iconColor: "#b45309", action: () => newFolder(fid) },
             { id: "sketchbook", icon: "brush", title: "Sketchbook", sub: "Blank pages for drawing", tint: "#db2777", action: () => newNotebook(fid, { heading: "New sketchbook", title: "Untitled sketchbook", template: "blank", orientation: "landscape", paper: "#ffffff", cover: "#111827", design: "minimal" }) },
-            { id: "whiteboard", icon: "sidebar", title: "Whiteboard", sub: "One page with room to grow", tint: "#475569", action: () => { const nb = DocKinds.whiteboard("Whiteboard", fid || ""); if (nb && nb.id) root.openRequested(nb.id, nb.title) } }
+            { id: "whiteboard", icon: "whiteboard", title: "Whiteboard", sub: "One page with room to grow", tint: "#475569", action: () => { const nb = DocKinds.whiteboard("Whiteboard", fid || ""); if (nb && nb.id) root.openRequested(nb.id, nb.title) } },
+            { id: "daftar", icon: "docs", title: "Daftar annossous", sub: "Lesson log for your classes", tint: "#7c3aed", action: () => daftarUi.askNew(fid, nb => root.openRequested(nb.id, nb.title)) },
+            { id: "pdf", group: "more", icon: "page", title: "Import PDFs", sub: "One or several, to write on", tint: "#dc2626", action: () => { pdfDialog.folder = fid; pdfDialog.open() } },
+            { id: "folder", group: "more", icon: "folder", title: "Folder", sub: "Group your documents", tint: "#ca8a04", iconColor: "#b45309", action: () => newFolder(fid) }
         ]
     }
     readonly property var templates: [
