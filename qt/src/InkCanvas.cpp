@@ -2477,6 +2477,7 @@ void InkCanvas::zoomBoxPress(int page, qreal x, qreal y, qreal pressure, bool st
   if (page < 0 || page >= int(m_pages.size())) return;
   m_inputMag = std::max(1.0, double(mag));
   press(pageRectToItem(page, QRectF(x, y, 0, 0)).topLeft(), float(pressure), stylus, QString(), false, {});
+  m_g.external = true;
   emit liveInkChanged();
 }
 
@@ -2498,6 +2499,7 @@ void InkCanvas::remotePress(int page, qreal x, qreal y, double tMs, qreal mag) {
   m_inputTime = nowMs();
   m_inputMag = std::max(1.0, double(mag));
   press(pageRectToItem(page, QRectF(x, y, 0, 0)).topLeft(), 0.5f, true, QString(), false, {});
+  m_g.external = true;
   m_inputTime = -1;
   emit liveInkChanged();
 }
@@ -3911,6 +3913,11 @@ bool InkCanvas::eventFilter(QObject* watched, QEvent* event) {
     m_pendingPen = {local, curved(te->pressure()), override, te->modifiers(), nowMs()};
     return false;
   }
+  // A stroke written in the zoom box (or from a phone) follows its own points:
+  // the pen over the zoom box is the zoom box's (it gets these events as the
+  // pen's), not this page's. Taken here, the stroke ran on to where the pen
+  // was on the screen, a long line across the page.
+  if (m_g.external && m_g.kind != Gesture::None) return false;
   if (type == QEvent::TabletMove) {
     if (m_g.kind == Gesture::None || !m_g.stylus) {
       setHover(inside ? local : QPointF(-1, -1));

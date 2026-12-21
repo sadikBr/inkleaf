@@ -533,6 +533,9 @@ private:
     QPointF lastScreen;
     bool touch = false;
     bool stylus = false;
+    /// Written through the zoom box or from a phone (their own coordinates): the
+    /// window's pen moves aren't this stroke's, even when they're the pen's.
+    bool external = false;
     // Selecting without the lasso: a tap on a placed thing (it's selected if
     // the pen lifts without moving; else the stroke starts after all), and a
     // right-click.
