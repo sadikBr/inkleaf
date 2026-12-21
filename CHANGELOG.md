@@ -5,6 +5,10 @@ Updates → What's new) and on its GitHub release. Keep them short, one line
 per change, written for the people using Inkleaf. A release needs its
 section here before it can be published (`scripts/check-version.py`).
 
+## 0.22.11
+
+- New covers for the daftar annossous, five to choose from: Zellige and Amazigh rug, redrawn, and three new ones, Leather & gold, Andalusian and Modern.
+
 ## 0.22.10
 
 - A new look for Inkleaf: a new logo, the leaf i. The app icon is the same everywhere; inside the app the logo takes the colours of your theme.
