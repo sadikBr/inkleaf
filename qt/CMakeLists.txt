@@ -228,6 +228,7 @@ qt_add_qml_module(inkleaf
     qml/editor/ToolDrawer.qml
     qml/editor/SelectionBar.qml
     qml/editor/PageSidebar.qml
+    qml/editor/NotebookSwitcher.qml
     qml/editor/PaperPicker.qml
     qml/editor/CoverPicker.qml
     qml/editor/Instrument.qml

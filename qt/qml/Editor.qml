@@ -244,6 +244,29 @@ Rectangle {
     Connections { target: area; function onWidthChanged() { root.bumpAnchor() } function onHeightChanged() { root.bumpAnchor() } }
 
     /** Saves everything (before a sync or a backup); returns this notebook's id. */
+    /// Before leaving the notebook (back to the library, or to another): what's being written, finished and saved.
+    function finishAll() {
+        canvas.finishEdit(); canvas.flush(); canvas.finishPictures()
+        if (sidePane.item) { sidePane.item.canvas.finishEdit(); sidePane.item.canvas.flush(); sidePane.item.canvas.finishPictures() }
+    }
+    function renameNotebook() {
+        dialog.ask("Rename notebook", [{ name: "title", label: "Title", value: root.title }], "Save", r => {
+            try {
+                canvas.flush()
+                InkleafCore.call("renameNotebook", { id: root.notebookId, title: r.title.trim() })
+                root.title = r.title.trim()
+                // The cover's title changed with it.
+                canvas.reloadCover()
+            } catch (e) { root.notify(String(e.message || e), true) }
+        })
+    }
+    NotebookSwitcher {
+        id: switcher
+        notebookId: root.notebookId
+        onRenameRequested: root.renameNotebook()
+        onOpenRequested: (id, title) => { root.finishAll(); root.openOther(id, title) }
+        onNotify: (m, e) => root.notify(m, e)
+    }
     function saveForSync(quiet) {
         // (`quiet`: the timed sync, which mustn't close a text box being typed in.)
         if (!quiet) canvas.finishEdit()
@@ -343,7 +366,7 @@ Rectangle {
                     // on narrow windows the tools move right instead of covering them.
                     Layout.minimumWidth: implicitWidth - (titleBtn.visible ? titleBtn.implicitWidth - titleBtn.Layout.minimumWidth : 0)
                     spacing: 2
-                    IconButton { iconName: "back"; tip: "Library"; implicitWidth: 36; implicitHeight: 36; onClicked: { canvas.finishEdit(); canvas.flush(); canvas.finishPictures(); if (sidePane.item) { sidePane.item.canvas.finishEdit(); sidePane.item.canvas.flush(); sidePane.item.canvas.finishPictures() } root.back() } }
+                    IconButton { iconName: "back"; tip: "Library"; implicitWidth: 36; implicitHeight: 36; onClicked: { root.finishAll(); root.back() } }
                     IconButton { iconName: "sidebar"; tip: "Pages sidebar"; implicitWidth: 36; implicitHeight: 36; iconColor: Theme.muted; onClicked: root.toggleSidebar() }
                     IconButton { visible: !Theme.phone && !root.barFolded; iconName: "split"; tip: root.split ? "Close the side view" : "Side by side: another page or notebook beside this one"; active: root.split; implicitWidth: 36; implicitHeight: 36; iconColor: root.split ? Theme.accentContrast : Theme.muted; onClicked: root.toggleSplit() }
                     AbstractButton {
@@ -360,16 +383,12 @@ Rectangle {
                         implicitHeight: 32
                         implicitWidth: titleLabel.implicitWidth + 16
                         hoverEnabled: true
-                        onClicked: dialog.ask("Rename notebook", [{ name: "title", label: "Title", value: root.title }], "Save", r => {
-                            try {
-                                canvas.flush()
-                                InkleafCore.call("renameNotebook", { id: root.notebookId, title: r.title.trim() })
-                                root.title = r.title.trim()
-                                // The cover's title changed with it.
-                                canvas.reloadCover()
-                            } catch (e) { root.notify(String(e.message || e), true) }
-                        })
-                        background: Rectangle { antialiasing: true; radius: Theme.radius; color: titleBtn.hovered ? Theme.surface2 : "transparent" }
+                        // Rename it, or another notebook of the same folder.
+                        onClicked: switcher.opened ? switcher.close() : switcher.show(titleBtn)
+                        ToolTip.visible: hovered && !switcher.opened
+                        ToolTip.text: "Rename, or open another notebook in this folder"
+                        ToolTip.delay: 600
+                        background: Rectangle { antialiasing: true; radius: Theme.radius; color: titleBtn.hovered || switcher.opened ? Theme.surface2 : "transparent" }
                         contentItem: Label { id: titleLabel; text: root.title; font.pixelSize: 15; font.weight: Font.DemiBold; color: Theme.text; elide: Text.ElideRight; horizontalAlignment: Text.AlignLeft; leftPadding: 8; rightPadding: 8; verticalAlignment: Text.AlignVCenter }
                     }
                     // A daftar's class (switches section), New lesson, outline and its menu.

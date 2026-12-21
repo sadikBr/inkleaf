@@ -16,6 +16,8 @@ ApplicationWindow {
     font.family: Theme.font
 
     property string openNotebook: ""
+    /// Where the library was when a notebook was opened (Library.place()): Back goes there.
+    property var libraryPlace: null
     /// The background work (sync, backups, updates), for the screens.
     readonly property var work: services
     // Phone-sized: the screens lay themselves out for it.
@@ -95,7 +97,9 @@ ApplicationWindow {
         id: libraryPage
         Library {
             services: win.work
-            onOpenRequested: (id, title) => win.open(id, title)
+            startAt: win.libraryPlace
+            // (Where the library was, to come back to: the folder the notebook is in, say.)
+            onOpenRequested: (id, title) => { win.libraryPlace = place(); win.open(id, title) }
             onToggleDark: AppSettings.store.theme = Theme.dark ? "light" : "dark"
             onNotify: (message, error) => toast.show(message, error)
             onSettingsRequested: settings.open()

@@ -148,7 +148,30 @@ Rectangle {
         for (const e of shelf) if (e.type !== "new" && picked[keyOf(e)]) keep[keyOf(e)] = e
         if (Object.keys(keep).length !== pickedCount) picked = keep
     }
-    Component.onCompleted: reload()
+    /// Where the library is (the folder or list shown, the search, how far down),
+    /// kept by Main while a notebook is open so Back comes back here.
+    function place() {
+        return { view: view, query: query, y: grid.contentY - grid.originY, resultsY: results.contentY - results.originY }
+    }
+    /// The place to start at (Main's, from before a notebook was opened); null: Documents.
+    property var startAt: null
+    Component.onCompleted: {
+        if (startAt) {
+            view = startAt.view || ({ kind: "all" })
+            query = startAt.query || ""
+        }
+        reload()
+        if (startAt) backTo.start()
+    }
+    // (A moment later, once the shelf is laid out.)
+    Timer {
+        id: backTo
+        interval: 0
+        onTriggered: {
+            grid.contentY = grid.scrollTo(grid.originY + (root.startAt.y || 0))
+            results.contentY = Math.max(results.originY - results.topMargin, Math.min(results.originY + (root.startAt.resultsY || 0), results.originY + results.contentHeight + results.bottomMargin - results.height))
+        }
+    }
     Connections {
         target: InkleafCore
         function onLibraryChanged() { if (!root.bulk) root.reload() }
