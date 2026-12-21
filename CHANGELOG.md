@@ -5,6 +5,12 @@ Updates → What's new) and on its GitHub release. Keep them short, one line
 per change, written for the people using Inkleaf. A release needs its
 section here before it can be published (`scripts/check-version.py`).
 
+## 0.22.10
+
+- A new look for Inkleaf: a new logo, the leaf i. The app icon is the same everywhere; inside the app the logo takes the colours of your theme.
+- Two new colour themes, Azur (sky blue) and Rosé Pine, each in a light and a dark version: Settings → Appearance → Colours.
+- The New menu is tidier: the kinds of notebook first, then Import PDFs and Folder.
+
 ## 0.22.9
 
 - Back from a notebook takes you to where you were in the library: the same folder, search and place on the shelf, instead of Documents.
