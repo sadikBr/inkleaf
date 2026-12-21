@@ -267,8 +267,6 @@ InkCanvas::InkCanvas(QQuickItem* parent) : QQuickItem(parent) {
   m_thumbSoon.setSingleShot(true);
   m_thumbSoon.setInterval(1500);
   connect(&m_thumbSoon, &QTimer::timeout, this, &InkCanvas::makeStaleThumbnails);
-  // (Before anything that shows them hears of it.)
-  connect(this, &InkCanvas::pagesChanged, this, [this] { m_pagesCached = false; });
   m_thumbFill.setSingleShot(true);
   m_thumbFill.setInterval(250);
   // Pages without a picture yet (new pages, the daftar's, imported PDFs'):
@@ -900,7 +898,7 @@ void InkCanvas::applyPages(const QJsonArray& pages) {
   m_pages = std::move(next);
   layoutPages();
   m_rebuildAll = true;
-  emit pagesChanged();
+  pagesNowChanged();
   refresh();
   m_thumbFill.start(300);
 }
@@ -918,6 +916,15 @@ QString InkCanvas::thumbOf(int index) const {
   const QString whole = InkleafCore::instance()->callJson("pageThumbnail", {{"pageId", p.id}}, &err).toString();
   rememberThumb(p.id, whole);
   return whole;
+}
+
+void InkCanvas::pagesNowChanged() {
+  // The list QML reads made anew first: a binding on `pages` (the page
+  // sidebar's) reads it as the signal goes out, before any slot connected to
+  // it runs. (Cleared in a slot, the sidebar got the list as it was, one page
+  // short after adding one.)
+  m_pagesCached = false;
+  emit pagesChanged();
 }
 
 QVariantList InkCanvas::pages() const {
@@ -2153,7 +2160,7 @@ void InkCanvas::forgetTrashedPage(const QString& pageId) {
   InkleafCore::instance()->callJson("emptyPageTrash", {{"notebookId", m_notebookId}, {"pageId", pageId}}, &err);
   if (!err.isEmpty()) return emit message(err, true);
   dropPageOps([&](const PageOp& o) { return o.data["pageId"].toString() == pageId; });
-  emit pagesChanged();
+  pagesNowChanged();
   emit historyChanged();
 }
 
@@ -2163,7 +2170,7 @@ void InkCanvas::emptyPageTrash() {
   if (!err.isEmpty()) return emit message(err, true);
   // (What's gone for good can't come back: deleted pages, and new ones taken back into the bin.)
   dropPageOps([](const PageOp& o) { return o.kind == "delete" || o.data["trashed"].toBool(); });
-  emit pagesChanged();
+  pagesNowChanged();
   emit historyChanged();
 }
 void InkCanvas::deleteSelection() {

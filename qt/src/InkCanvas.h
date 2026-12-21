@@ -741,6 +741,8 @@ private:
   mutable QHash<QString, QString> m_thumbs;
   mutable QStringList m_thumbOrder;
   void rememberThumb(const QString& id, const QString& url) const;
+  /// Says the pages changed (`pages` made anew first): never `emit pagesChanged()` by itself.
+  void pagesNowChanged();
   /// pages(), built once per change of the pages.
   mutable QVariantList m_pagesCache;
   mutable bool m_pagesCached = false;
