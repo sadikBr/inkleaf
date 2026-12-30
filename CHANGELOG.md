@@ -5,6 +5,11 @@ Updates → What's new) and on its GitHub release. Keep them short, one line
 per change, written for the people using Inkleaf. A release needs its
 section here before it can be published (`scripts/check-version.py`).
 
+## 0.22.18
+
+- A new look for the daftar pages: the text in IBM Plex Sans Arabic and the titles in Amiri, the headings on soft bands with rosettes, bands of small stars along the pages, softer tables, and ornamental title pages.
+- Fixed brackets showing the wrong way round in Arabic headings (الأستاذ(ة)), and in the Classic cursive font.
+
 ## 0.22.17
 
 - A daftar's cover can only be changed to the daftar covers, and other notebooks only to the notebook covers. The previews show the daftar's details and colours, and its details move to where the new cover puts them.
