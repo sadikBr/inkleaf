@@ -7,6 +7,7 @@
 
 #include "../Core.h"
 #include "../draw/Covers.h"
+#include "../draw/DaftarCovers.h"
 #include "Cover.h"
 #include "Daftar.h"
 #include "Store.h"
@@ -240,6 +241,17 @@ QVariantList DaftarApi::coverDesigns() const {
   return out;
 }
 
+QVariantList DaftarApi::coverDesignsFor(const QString& notebookId) const {
+  QVariantList out;
+  bool isDaftar = false;
+  try {
+    isDaftar = !notebookId.isEmpty() && daftar::parseDaftar(store::notebook(notebookId)["meta"]).has_value();
+  } catch (const store::StoreError&) {
+  }
+  for (const auto& d : isDaftar ? draw::daftarCoverDesigns() : draw::coverDesigns()) out << QVariantMap{{"id", d.id}, {"label", d.label}, {"template", d.tmpl}};
+  return out;
+}
+
 void DaftarApi::setUpCover(const QVariantMap& notebook) {
   const Refresh refresh;
   try {
@@ -254,6 +266,13 @@ void DaftarApi::applyCover(const QVariantMap& notebook, const QString& design, c
   const Refresh refresh;
   try {
     cover::applyCover(QJsonObject::fromVariantMap(notebook), design, color);
+    // A daftar's details move to where the new design puts them.
+    const QJsonObject nb = store::notebook(notebook.value("id").toString());
+    if (const auto meta = daftar::parseDaftar(nb["meta"])) {
+      daftar::finishDaftarCover(nb, *meta);
+      const QJsonArray pages = store::pages(nb["id"].toString());
+      if (!pages.isEmpty()) cover::refreshCoverThumbnail(pages.at(0).toObject());
+    }
   } catch (const store::StoreError& e) {
     qWarning().noquote() << "cover:" << e.message();
     emit failed(e.message());

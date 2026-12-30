@@ -14,7 +14,7 @@ class Canvas;
 
 namespace draw {
 
-/// The daftar-only designs (not offered for other notebooks).
+/// The daftars' designs (offered for daftars only; the others' are coverDesigns).
 const std::vector<CoverDesign>& daftarCoverDesigns();
 /// Whether a design is one of the printed-daftar ones (poster layout).
 bool isPosterCover(const QString& design);

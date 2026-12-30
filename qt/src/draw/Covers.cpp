@@ -1200,27 +1200,33 @@ const std::vector<CoverDesign>& coverDesigns() {
   static const std::vector<CoverDesign> d = {
       {"classic", "Classic", "cover"},     {"minimal", "Minimal", "cover-minimal"}, {"geometric", "Geometric", "cover-geometric"},
       {"waves", "Waves", "cover-waves"},   {"marble", "Marble", "cover-marble"},   {"leather", "Leather", "cover-leather"},
-      {"kraft", "Kraft", "cover-kraft"},   {"dots", "Dots", "cover-dots"},         {"zellige", "Zellige", "cover-zellige"},
-      {"arabesque", "Arabesque", "cover-arabesque"}, {"berber", "Amazigh rug", "cover-berber"}, {"botanical", "Botanical", "cover-botanical"},
-      {"terrazzo", "Terrazzo", "cover-terrazzo"},    {"sunrise", "Sunrise", "cover-sunrise"},  {"blueprint", "Blueprint", "cover-blueprint"},
-      {"tajlid", "Leather & gold", "cover-tajlid"},  {"andalus", "Andalusian", "cover-andalus"}, {"banded", "Modern zellige", "cover-banded"},
+      {"kraft", "Kraft", "cover-kraft"},   {"dots", "Dots", "cover-dots"},         {"arabesque", "Arabesque", "cover-arabesque"},
+      {"botanical", "Botanical", "cover-botanical"}, {"terrazzo", "Terrazzo", "cover-terrazzo"}, {"sunrise", "Sunrise", "cover-sunrise"},
+      {"blueprint", "Blueprint", "cover-blueprint"},
   };
   return d;
+}
+
+const std::vector<CoverDesign>& allCoverDesigns() {
+  static const std::vector<CoverDesign> all = [] {
+    std::vector<CoverDesign> v = coverDesigns();
+    for (const CoverDesign& d : daftarCoverDesigns()) v.push_back(d);
+    return v;
+  }();
+  return all;
 }
 
 bool isCoverTemplate(const QString& t) { return t == "cover" || t.startsWith("cover-"); }
 
 QString coverDesignOf(const QString& t) {
-  for (const auto* list : {&coverDesigns(), &daftarCoverDesigns()})
-    for (const CoverDesign& d : *list)
-      if (d.tmpl == t) return d.id;
+  for (const CoverDesign& d : allCoverDesigns())
+    if (d.tmpl == t) return d.id;
   return "classic";
 }
 
 QString coverTemplate(const QString& design) {
-  for (const auto* list : {&coverDesigns(), &daftarCoverDesigns()})
-    for (const CoverDesign& d : *list)
-      if (d.id == design) return d.tmpl;
+  for (const CoverDesign& d : allCoverDesigns())
+    if (d.id == design) return d.tmpl;
   return "cover";
 }
 

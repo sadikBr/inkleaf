@@ -36,10 +36,10 @@ Popup {
     property string cover: "#5b2a5e"
     /// The cover's pattern: the designs with a panel for the daftar's details.
     property string design: "hassan"
-    readonly property var designs: [{ id: "hassan", ar: "صومعة حسان", fr: "Hassan Tower" }, { id: "koutoubia", ar: "الكتبية", fr: "Koutoubia" },
-                                    { id: "qandil", ar: "قوس وفوانيس", fr: "Arch & lanterns" }, { id: "nuit", ar: "ليلة ذهبية", fr: "Golden night" },
-                                    { id: "zellige", ar: "زليج", fr: "Zellige" }, { id: "berber", ar: "زربية أمازيغية", fr: "Amazigh rug" },
-                                    { id: "tajlid", ar: "جلد وذهب", fr: "Leather & gold" }, { id: "andalus", ar: "أندلسي", fr: "Andalusian" }, { id: "banded", ar: "عصري", fr: "Modern" }]
+    readonly property var designs: [{ id: "hassan", ar: "صومعة حسان", fr: "Hassan Tower", group: "poster" }, { id: "koutoubia", ar: "الكتبية", fr: "Koutoubia", group: "poster" },
+                                    { id: "qandil", ar: "الفوانيس", fr: "Arch & lanterns", group: "poster" }, { id: "nuit", ar: "ليلة ذهبية", fr: "Golden night", group: "panel" },
+                                    { id: "zellige", ar: "زليج", fr: "Zellige", group: "panel" }, { id: "berber", ar: "زربية أمازيغية", fr: "Amazigh rug", group: "panel" },
+                                    { id: "tajlid", ar: "جلد وذهب", fr: "Leather & gold", group: "panel" }, { id: "andalus", ar: "أندلسي", fr: "Andalusian", group: "panel" }, { id: "banded", ar: "عصري", fr: "Modern", group: "panel" }]
     // (With the daftar's details, so the preview shows them where they will go.)
     function coverUrl(d) {
         const details = { region: v.region || "", directorate: v.directorate || "", school: v.school || "", subject: v.subject || "", teacher: v.teacher || "",
@@ -56,7 +56,7 @@ Popup {
                                          "#a3e635", "#22d3ee", "#818cf8", "#e879f9", "#c8a27a", "#b5b35c", "#a8a29e"]
     /// Colours chosen for classes: { name: "#hex" }.
     property var chosen: ({})
-    readonly property var coverColors: ["#5b2a5e", "#8a1c2c", "#1f7a4a", "#1f6fd1", "#2d2f72", "#d1245f", "#e0612a", "#0d9488", "#475569"]
+    readonly property var coverColors: Theme.daftarCoverColors
     // (`page`: the step's page below.)
     readonly property var steps: {
         const s = [{ ar: "المؤسسة", fr: "School", page: 0 }, { ar: "الأقسام", fr: "Classes", page: 1 }].concat(tankiit
@@ -804,57 +804,87 @@ Popup {
 
             // 5. Cover (new daftars): the pattern and its colour, with the cover as it will be.
             RowLayout {
-                spacing: 28
+                id: coverPage
+                spacing: 20
+                // The preview: as tall as the step allows.
                 Item {
-                    Layout.leftMargin: 28
+                    readonly property real h: Math.max(200, Math.min(390, coverPage.height - 44))
+                    Layout.leftMargin: 22
                     Layout.topMargin: 22
                     Layout.alignment: Qt.AlignTop
-                    Layout.preferredWidth: 220; Layout.preferredHeight: 311
+                    Layout.preferredHeight: h; Layout.preferredWidth: Math.round(h * 794 / 1123)
                     Shadow { anchors.fill: parent; radius: Theme.radiusSm; level: 3 }
-                    LiveImage { anchors.fill: parent; sourceSize: Qt.size(440, 622); source: root.opened && root.coverStep ? root.coverUrl(root.design) : "" }
+                    LiveImage { anchors.fill: parent; sourceSize: Qt.size(600, 848); source: root.opened && root.coverStep ? root.coverUrl(root.design) : "" }
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.rightMargin: 24
-                    Layout.topMargin: 22
-                    spacing: 12
-                    Both { ar: "الزخرفة"; fr: "Pattern" }
-                    // (Wraps onto a second row in a narrow window.)
-                    Flow {
+                    Layout.rightMargin: 16
+                    Layout.topMargin: 14
+                    Layout.bottomMargin: 12
+                    spacing: 10
+                    // The designs in two groups (scrolling in a small window); the colours stay in view below.
+                    Flickable {
+                        id: designScroll
                         Layout.fillWidth: true
-                        spacing: 8
-                        Repeater {
-                            model: root.designs
-                            delegate: AbstractButton {
-                                id: dz
-                                required property var modelData
-                                readonly property bool on: root.design === modelData.id
-                                width: 104; height: 186
-                                hoverEnabled: true
-                                onClicked: root.design = modelData.id
-                                background: Square { color: dz.on ? Theme.accentSoft : dz.hovered ? Theme.surface2 : "transparent"; border.width: 1.5; border.color: dz.on ? Theme.accent : "transparent" }
-                                contentItem: Item {
-                                    Item {
-                                        id: dzPic
-                                        x: (dz.width - 84) / 2; y: 8
-                                        width: 84; height: 119
-                                        Shadow { anchors.fill: parent; radius: 3; level: 1 }
-                                        LiveImage { anchors.fill: parent; sourceSize: Qt.size(168, 238); source: root.opened && root.coverStep ? root.coverUrl(dz.modelData.id) : "" }
-                                    }
-                                    Column {
-                                        anchors.top: dzPic.bottom; anchors.topMargin: 6
-                                        anchors.horizontalCenter: parent.horizontalCenter
-                                        Label { anchors.horizontalCenter: parent.horizontalCenter; text: dz.modelData.ar; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.text }
-                                        Label { anchors.horizontalCenter: parent.horizontalCenter; text: dz.modelData.fr; font.pixelSize: 11; color: Theme.muted }
+                        Layout.fillHeight: true
+                        clip: true
+                        contentHeight: designCol.implicitHeight + 8
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar { policy: designScroll.contentHeight > designScroll.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                        Column {
+                            id: designCol
+                            width: designScroll.width - 10
+                            spacing: 8
+                            Repeater {
+                                model: [{ ar: "على طراز الدفاتر المغربية", fr: "In the style of the printed daftars", group: "poster" },
+                                        { ar: "بإطار للتفاصيل", fr: "With a panel for the details", group: "panel" }]
+                                delegate: Column {
+                                    id: grp
+                                    required property var modelData
+                                    width: designCol.width
+                                    spacing: 6
+                                    topPadding: grp.modelData.group === "panel" ? 8 : 0
+                                    Both { width: parent.width; ar: grp.modelData.ar; fr: grp.modelData.fr }
+                                    Flow {
+                                        width: parent.width
+                                        spacing: 4
+                                        Repeater {
+                                            model: root.designs.filter(d => d.group === grp.modelData.group)
+                                            delegate: AbstractButton {
+                                                id: dz
+                                                required property var modelData
+                                                readonly property bool on: root.design === modelData.id
+                                                width: 88; height: 156
+                                                hoverEnabled: true
+                                                onClicked: root.design = modelData.id
+                                                background: Square { color: dz.on ? Theme.accentSoft : dz.hovered ? Theme.surface2 : "transparent"; border.width: 1.5; border.color: dz.on ? Theme.accent : "transparent" }
+                                                contentItem: Item {
+                                                    Item {
+                                                        id: dzPic
+                                                        x: (dz.width - 72) / 2; y: 6
+                                                        width: 72; height: 102
+                                                        Shadow { anchors.fill: parent; radius: 3; level: 1 }
+                                                        LiveImage { anchors.fill: parent; sourceSize: Qt.size(152, 214); source: root.opened && root.coverStep ? root.coverUrl(dz.modelData.id) : "" }
+                                                    }
+                                                    Column {
+                                                        anchors.top: dzPic.bottom; anchors.topMargin: 5
+                                                        anchors.horizontalCenter: parent.horizontalCenter
+                                                        width: dz.width - 6
+                                                        Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: dz.modelData.ar; font.pixelSize: 12; font.weight: Font.DemiBold; color: Theme.text }
+                                                        Label { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; text: dz.modelData.fr; font.pixelSize: 10; color: Theme.muted }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    Both { Layout.topMargin: 6; ar: "اللون"; fr: "Colour" }
-                    Swatches { Layout.fillWidth: true; colors: root.coverColors; value: root.cover; size: 32; onPicked: c => root.cover = c }
-                    Item { Layout.fillHeight: true }
+                    Rectangle { Layout.fillWidth: true; Layout.preferredHeight: 1; color: Theme.border }
+                    Both { ar: "اللون"; fr: "Colour" }
+                    Swatches { Layout.fillWidth: true; colors: root.coverColors; value: root.cover; size: 30; onPicked: c => root.cover = c }
                 }
             }
         }

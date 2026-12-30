@@ -710,9 +710,13 @@ void finishDaftarCover(const QJsonObject& nb, const Meta& meta) {
   const QJsonArray pages = store::pages(nb["id"].toString());
   if (pages.isEmpty()) return;
   const QJsonObject cover = pages.at(0).toObject();
-  std::vector<ed::El> els = store::elements(cover["id"].toString());
-  for (ed::El& e : els)
+  std::vector<ed::El> els;
+  // (Its details, made again: where the cover's design puts them.)
+  for (ed::El& e : store::elements(cover["id"].toString())) {
+    if (e.isTextish() && e.role == QStringLiteral("daftar-field")) continue;
     if (e.kind == ed::Kind::Text && e.role == QStringLiteral("cover-date") && !meta.year.isEmpty()) e.text = meta.year;
+    els.push_back(std::move(e));
+  }
   for (ed::El& e : coverElements(meta, cover["width"].toDouble(), cover["height"].toDouble(), cover["template"].toString(), cover["paperColor"].toString())) els.push_back(std::move(e));
   store::saveElements(cover["id"].toString(), els);
 }

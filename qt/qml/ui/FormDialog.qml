@@ -216,11 +216,13 @@ Popup {
     }
     // Cover designs with previews (the notebook's title and colour on each).
     property string previewTitle: ""
+    /// Added to the cover previews' address: a daftar's details ("/~" and their JSON).
+    property string coverDetails: ""
     Timer { id: titleDelay; interval: 350; onTriggered: root.previewTitle = root.values.title || "" }
     onValuesChanged: if ((values.title || "") !== previewTitle) titleDelay.restart()
     onOpened: previewTitle = values.title || ""
     function coverUrl(design, w) {
-        return "image://cover/" + design + "/" + String(values.cover || "#2563eb").replace("#", "") + "/" + (values.orientation === "landscape" ? 1 : 0) + "/" + encodeURIComponent(previewTitle || "Untitled")
+        return "image://cover/" + design + "/" + String(values.cover || "#2563eb").replace("#", "") + "/" + (values.orientation === "landscape" ? 1 : 0) + "/" + encodeURIComponent(previewTitle || "Untitled") + coverDetails
     }
     Component {
         id: coverField

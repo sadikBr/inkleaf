@@ -111,6 +111,8 @@ QtObject {
     // Folder colours (src/library.ts FOLDER_COLORS).
     readonly property var folderColors: [{ color: "#3b82f6", label: "Blue" }, { color: "#0ea5e9", label: "Sky" }, { color: "#14b8a6", label: "Teal" }, { color: "#22c55e", label: "Green" }, { color: "#eab308", label: "Yellow" }, { color: "#f97316", label: "Orange" }, { color: "#ef4444", label: "Red" }, { color: "#ec4899", label: "Pink" }, { color: "#8b5cf6", label: "Violet" }, { color: "#64748b", label: "Slate" }]
     // Cover colours (src/ui.ts COVER_COLORS).
+    /// A daftar's cover colours (deeper ones, for its gold and patterns).
+    readonly property var daftarCoverColors: ["#5b2a5e", "#8a1c2c", "#1f7a4a", "#1f6fd1", "#2d2f72", "#d1245f", "#e0612a", "#0d9488", "#475569"]
     readonly property var coverColors: ["#2563eb", "#0d9488", "#16a34a", "#ca8a04", "#ea580c", "#dc2626", "#db2777", "#7c3aed", "#475569", "#111827"]
     // Paper colours and sizes (src/api.ts).
     readonly property var paperColors: [{ color: "#ffffff", label: "White" }, { color: "#fffdf7", label: "Cream" }, { color: "#fdf3c8", label: "Yellow" }, { color: "#eef1f4", label: "Grey" }, { color: "#22262d", label: "Dark" }]

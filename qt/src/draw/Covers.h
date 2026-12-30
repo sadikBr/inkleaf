@@ -14,7 +14,10 @@ namespace draw {
 struct CoverDesign {
   QString id, label, tmpl;
 };
+/// The covers of notebooks and other documents (a daftar's: daftarCoverDesigns).
 const std::vector<CoverDesign>& coverDesigns();
+/// Both lists.
+const std::vector<CoverDesign>& allCoverDesigns();
 bool isCoverTemplate(const QString& t);
 /// The design id of a cover template ("classic" when unknown).
 QString coverDesignOf(const QString& t);

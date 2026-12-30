@@ -42,6 +42,8 @@ public:
   // Covers
   /// The cover designs: [{id, label, template}].
   Q_INVOKABLE QVariantList coverDesigns() const;
+  /// The designs offered for a notebook's cover: a daftar's own for a daftar, the others' for the rest.
+  Q_INVOKABLE QVariantList coverDesignsFor(const QString& notebookId) const;
   /// Puts the title and date on a new notebook's cover.
   Q_INVOKABLE void setUpCover(const QVariantMap& notebook);
   /// Switches a notebook's cover design and colour (adding a cover page if it has none).

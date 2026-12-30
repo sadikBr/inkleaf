@@ -432,7 +432,18 @@ Rectangle {
         dialog.ask("Rename notebook", [{ name: "title", label: "Title", value: n.title }], "Save", r => run("renameNotebook", { id: n.id, title: r.title.trim() }))
     }
     readonly property var coverDesigns: (DaftarApi.coverDesigns()).map(d => ({ value: d.id, label: d.label }))
+    /// The designs the cover dialog offers (a daftar's own first).
+    property var pickerDesigns: coverDesigns
     function changeCover(n) {
+        pickerDesigns = DaftarApi.coverDesignsFor(n.id).map(d => ({ value: d.id, label: d.label }))
+        // A daftar's details on the previews.
+        let details = ""
+        try {
+            let m = run("notebook", { id: n.id }).meta
+            if (typeof m === "string") m = JSON.parse(m)
+            if (m && m.kind === "daftar") details = "/~" + encodeURIComponent(JSON.stringify({ region: m.region, directorate: m.directorate, school: m.school, subject: m.subject, teacher: m.teacher, classes: m.classes, year: m.year, font: m.font }))
+        } catch (e) {}
+        dialog.coverDetails = details
         // The current design (or none, for a notebook without a cover page).
         let current = "none"
         if (n.hasCover) {
@@ -441,11 +452,12 @@ Rectangle {
         }
         dialog.ask("Change cover", [
             { name: "title", label: "", type: "hidden", value: n.title },
-            { name: "cover", label: "Cover colour", type: "swatches", value: n.coverColor, colors: Theme.coverColors },
-            { name: "design", label: "Cover design", type: "covers", value: current, options: (n.hasCover ? [] : [{ value: "none", label: "No cover" }]).concat(coverDesigns) }
+            { name: "cover", label: "Cover colour", type: "swatches", value: n.coverColor, colors: details ? Theme.daftarCoverColors : Theme.coverColors },
+            { name: "design", label: "Cover design", type: "covers", value: current, options: (n.hasCover ? [] : [{ value: "none", label: "No cover" }]).concat(pickerDesigns) }
         ], "Save", r => {
             if (r.design === "none") run("setNotebookCover", { id: n.id, color: r.cover })
             else DaftarApi.applyCover(n, r.design, r.cover)
+            dialog.coverDetails = ""
         }, { aside: coverPreview })
     }
     /// Folders something can move into (not a folder itself or anything inside it).
@@ -642,7 +654,7 @@ Rectangle {
                 // .nb-preview-caption: the design's name.
                 text: {
                     const id = dialog.values.design && dialog.values.design !== "none" ? dialog.values.design : "classic"
-                    const d = root.coverDesigns.find(c => c.value === id)
+                    const d = root.pickerDesigns.find(c => c.value === id)
                     return (d ? d.label : "Classic") + " cover"
                 }
                 color: Theme.muted; font.pixelSize: 13; font.weight: Font.DemiBold

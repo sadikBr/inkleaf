@@ -208,7 +208,7 @@ QJsonObject daftarResults() {
   Catalog cat;
   put("templates", QJsonValue::fromVariant(cat.templates()));
   put("coverDesigns", QJsonValue::fromVariant(api.coverDesigns()));
-  for (const auto& d : draw::coverDesigns())
+  for (const auto& d : draw::allCoverDesigns())
     for (const QString& t : {QString(), QString("Maths"), QString("History and geography of the Mediterranean world"), QString("دفتر النصوص")}) put(QString("coverTextElements %1 %2").arg(d.id, t), els(cover::coverTextElements(d.id, t, "November 2026", 794, 1123)));
 
   // Whole flows, on a fixed day (a Monday in a school year).
@@ -258,7 +258,7 @@ QJsonObject daftarResults() {
     }
     put("flow added pages", snapshot(b));
   }
-  for (const auto& d : draw::coverDesigns()) {
+  for (const auto& d : draw::allCoverDesigns()) {
     api.applyCover(store::notebook(b).toVariantMap(), d.id, "#1f7a4a");
     put("flow applyCover " + d.id, snapshot(b));
   }
@@ -279,16 +279,14 @@ std::vector<std::pair<QString, std::function<QImage()>>> pictures() {
   out.push_back({"paper-grid-dark-landscape", [] { return draw::paperImage("grid", "#22262d", 1123, 794, 0.6); }});
   out.push_back({"paper-ruled-a5", [] { return draw::paperImage("ruled", "#fdf3c8", 559, 794, 0.8); }});
   out.push_back({"paper-cornell-part", [] { return draw::paperImage("cornell", "#fffdf7", 794, 1123, 3.0, QRectF(100, 200, 250, 180)); }});
-  for (const draw::CoverDesign& d : draw::coverDesigns()) {
-    const QString tmpl = d.tmpl;
-    out.push_back({"cover-" + d.id, [=] { return draw::paperImage(tmpl, "#2563eb", 794, 1123, 0.5); }});
+  // (The newest daftar covers in red, the others in blue.)
+  static const QStringList red = {"nuit", "hassan", "koutoubia", "qandil"};
+  for (const draw::CoverDesign& d : draw::allCoverDesigns()) {
+    const QString tmpl = d.tmpl, color = red.contains(d.id) ? "#8a1c2c" : "#2563eb";
+    out.push_back({"cover-" + d.id, [=] { return draw::paperImage(tmpl, color, 794, 1123, 0.5); }});
   }
   out.push_back({"cover-zellige-landscape-purple", [] { return draw::paperImage("cover-zellige", "#5b2a5e", 1123, 794, 0.5); }});
   out.push_back({"cover-kraft-green", [] { return draw::paperImage("cover-kraft", "#16a34a", 794, 1123, 0.5); }});
-  for (const draw::CoverDesign& d : draw::daftarCoverDesigns()) {
-    const QString tmpl = d.tmpl;
-    out.push_back({"cover-" + d.id, [=] { return draw::paperImage(tmpl, "#8a1c2c", 794, 1123, 0.5); }});
-  }
   // A daftar's cover as its setup shows it, with its details.
   out.push_back({"cover-preview-daftar-hassan", [] {
                    daftar::Meta m;

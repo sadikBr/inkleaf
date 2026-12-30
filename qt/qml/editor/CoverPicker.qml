@@ -13,7 +13,16 @@ Popup {
     readonly property var meta: canvas.pages[0] || ({})
     readonly property string design: meta.template === "cover" ? "classic" : String(meta.template || "cover").slice(6)
     readonly property string color: meta.paperColor || "#2563eb"
-    readonly property var designs: DaftarApi.coverDesigns()
+    property var designs: DaftarApi.coverDesigns()
+    /// A daftar's details for the previews ("/~" and their JSON; empty for other notebooks).
+    property string details: ""
+    function daftarDetails() {
+        try {
+            let m = InkleafCore.call("notebook", { id: notebookId }).meta
+            if (typeof m === "string") m = JSON.parse(m)
+            return m && m.kind === "daftar" ? "/~" + encodeURIComponent(JSON.stringify({ region: m.region, directorate: m.directorate, school: m.school, subject: m.subject, teacher: m.teacher, classes: m.classes, year: m.year, font: m.font })) : ""
+        } catch (e) { return "" }
+    }
     readonly property bool landscape: (meta.width || 794) > (meta.height || 1123)
     parent: Overlay.overlay
     padding: 14
@@ -32,6 +41,9 @@ Popup {
         y = p.y + anchor.height + 8
         // On a phone (its button is in the ⋯ menu) it sits at the bottom.
         if (Theme.phone) { x = (parent.width - width) / 2; y = Qt.binding(() => Math.max(8, parent.height - height - 12)) }
+        // (A daftar's own designs, with its details on their previews.)
+        designs = DaftarApi.coverDesignsFor(notebookId)
+        details = root.daftarDetails()
         open()
     }
     function apply(d, c) {
@@ -51,8 +63,18 @@ Popup {
     contentItem: ColumnLayout {
         spacing: 10
         Label { text: "Cover design"; font.pixelSize: 12; font.weight: Font.DemiBold; color: Theme.muted }
-        Flow {
+        // (Scrolls when the window is short.)
+        Flickable {
+            id: designScroll
             Layout.fillWidth: true
+            Layout.preferredHeight: Math.min(designFlow.implicitHeight, Math.max(180, (root.parent ? root.parent.height : 900) - root.y - 170))
+            contentHeight: designFlow.implicitHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: designScroll.contentHeight > designScroll.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+        Flow {
+            id: designFlow
+            width: designScroll.width
             spacing: 10
             Repeater {
                 model: root.designs
@@ -73,17 +95,18 @@ Popup {
                                 anchors.fill: parent
                                 fillMode: Image.PreserveAspectFit
                                 sourceSize: Qt.size(164, 232)
-                                source: root.visible ? "image://cover/" + card.modelData.id + "/" + root.color.replace("#", "") + "/" + (root.landscape ? 1 : 0) + "/" + encodeURIComponent(root.title || "Untitled") : ""
+                                source: root.visible ? "image://cover/" + card.modelData.id + "/" + root.color.replace("#", "") + "/" + (root.landscape ? 1 : 0) + "/" + encodeURIComponent(root.title || "Untitled") + root.details : ""
                             }
                         }
-                        Label { width: 82; text: card.modelData.label; font.pixelSize: 11; color: card.on ? Theme.accent : Theme.muted; horizontalAlignment: Text.AlignHCenter }
+                        Label { width: 82; text: card.modelData.label; font.pixelSize: 11; color: card.on ? Theme.accent : Theme.muted; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight }
                     }
                 }
             }
         }
+        }
         Label { text: "Cover colour"; font.pixelSize: 12; font.weight: Font.DemiBold; color: Theme.muted; Layout.topMargin: 4 }
         Swatches {
-            colors: Theme.coverColors
+            colors: root.details ? Theme.daftarCoverColors : Theme.coverColors
             value: root.color
             onPicked: c => root.apply(root.design, c)
         }

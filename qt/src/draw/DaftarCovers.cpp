@@ -1010,10 +1010,16 @@ void drawNight(Canvas& c, const QColor& color) {
 
 const std::vector<CoverDesign>& daftarCoverDesigns() {
   static const std::vector<CoverDesign> d = {
-      {"nuit", "Golden night", "cover-nuit"},
       {"hassan", "Hassan Tower", "cover-hassan"},
       {"koutoubia", "Koutoubia", "cover-koutoubia"},
       {"qandil", "Arch & lanterns", "cover-qandil"},
+      {"nuit", "Golden night", "cover-nuit"},
+      // The covers with a panel for the details, drawn in Covers.cpp.
+      {"zellige", "Zellige", "cover-zellige"},
+      {"berber", "Amazigh rug", "cover-berber"},
+      {"tajlid", "Leather & gold", "cover-tajlid"},
+      {"andalus", "Andalusian", "cover-andalus"},
+      {"banded", "Modern zellige", "cover-banded"},
   };
   return d;
 }

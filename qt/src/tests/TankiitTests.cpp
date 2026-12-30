@@ -199,3 +199,23 @@ TEST("daftar covers", "Golden night: the details in its cartouche") {
     CHECK(e.y >= p.y && e.y <= p.y + p.h);
   }
 }
+
+TEST("daftar covers", "a daftar is offered the daftars' covers only, other notebooks the others'") {
+  desk::Desk d;
+  DaftarApi api;
+  QVariantMap v = values("1APIC");
+  v.remove("variant");
+  const QString daftarId = api.create(v, QString()).value("id").toString();
+  const QJsonObject nb = store::createNotebook({{"title", "Notes"}, {"folderId", QJsonValue()}, {"coverColor", "#2563eb"}, {"template", "ruled"}, {"paperColor", "#ffffff"}, {"coverPage", true}});
+  auto ids = [&](const QString& id) {
+    QStringList out;
+    for (const QVariant& x : api.coverDesignsFor(id)) out << x.toMap().value("id").toString();
+    return out;
+  };
+  const QStringList forDaftar = ids(daftarId), forNotes = ids(nb["id"].toString());
+  CHECK_EQ(forDaftar.value(0), QString("hassan"));
+  CHECK(forDaftar.contains("zellige") && forDaftar.contains("nuit"));
+  CHECK(!forDaftar.contains("classic") && !forDaftar.contains("waves"));
+  CHECK(forNotes.contains("classic") && forNotes.contains("waves"));
+  CHECK(!forNotes.contains("hassan") && !forNotes.contains("zellige") && !forNotes.contains("nuit"));
+}
