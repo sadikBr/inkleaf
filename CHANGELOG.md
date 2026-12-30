@@ -5,6 +5,11 @@ Updates → What's new) and on its GitHub release. Keep them short, one line
 per change, written for the people using Inkleaf. A release needs its
 section here before it can be published (`scripts/check-version.py`).
 
+## 0.22.17
+
+- A daftar's cover can only be changed to the daftar covers, and other notebooks only to the notebook covers. The previews show the daftar's details and colours, and its details move to where the new cover puts them.
+- The cover step of a new daftar's setup fits its window: a bigger preview, the covers in two groups, and the colours always in view.
+
 ## 0.22.16
 
 - New covers for the daftars: Hassan Tower, Koutoubia and Arch & lanterns, in the style of the printed Moroccan daftars (the school's header, the title, the subject on a ribbon, «وَقُل رَّبِّ زِدْنِي عِلْمًا» in calligraphy, the teacher's name and the school year), and Golden night. The setup's previews now show your details as they will be on the cover.
