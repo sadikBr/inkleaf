@@ -77,6 +77,12 @@ for pkg, version, weight, style, subsets in FACES:
                     n.string = str(n) + " Ext"
                 elif n.nameID in (4, 6):
                     n.string = str(n).replace(" ", " Ext ", 1) if " " in str(n) else str(n) + " Ext"
+        if pkg == "amiri":
+            # Its Arabic file has "(" but not ")": a pair then comes from two
+            # fonts and faces the wrong way in right-to-left text. Both come
+            # from the fallback font instead.
+            for table in font["cmap"].tables:
+                table.cmap.pop(0x28, None)
         out = os.path.join(OUT, f"{pkg}-{sub}-{weight}-{style}.ttf")
         font.save(out)
         print(os.path.basename(out))
