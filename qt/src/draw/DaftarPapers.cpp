@@ -8,6 +8,7 @@
 #include <optional>
 
 #include "../Canvas.h"
+#include "DaftarTeacher.h"
 #include "Fonts.h"
 
 namespace draw {
@@ -425,8 +426,14 @@ struct SlotMap {
 
 /// Draws a daftar page and returns the slots where its values go.
 SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
-  const QString accent = accentOf(t);
   SlotMap out;
+  if (isTeacherTemplate(t)) {
+    // The teacher's own layout (DaftarTeacher).
+    const TeacherSlots s = drawTeacherPage(c, t);
+    for (const QString& k : s.order) out[k] = s.map[k];
+    return out;
+  }
+  const QString accent = accentOf(t);
   const double mid = w / 2;
   if (t == "daftar-title" || t == "daftar-tankiit-title") {
     c.setStroke(tint(accent, 0.35));
@@ -629,8 +636,9 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
 
 }  // namespace
 
-bool isLessonTemplate(const QString& t) { return LESSON_TEMPLATES.contains(t); }
-bool isMarksTemplate(const QString& t) { return marksSpec(t).has_value(); }
+bool isLessonTemplate(const QString& t) { return LESSON_TEMPLATES.contains(t) || t == QLatin1String("daftar-t-lessons"); }
+bool isMarksTemplate(const QString& t) { return marksSpec(t).has_value() || isTeacherMarks(t); }
+int marksRows(const QString& t) { return isTeacherMarks(t) ? TEACHER_MARKS_ROWS : MARKS_ROWS; }
 int marksTerm(const QString& t) {
   const auto m = marksSpec(t);
   return m ? m->term : 0;
@@ -638,7 +646,7 @@ int marksTerm(const QString& t) {
 QString marksTemplate(int term, int tests, bool activities, bool average) {
   return QStringLiteral("daftar-marks-s%1-%2%3%4").arg(term).arg(std::clamp(tests, 1, 4)).arg(activities ? "a" : "").arg(average ? "m" : "");
 }
-bool isDaftarTemplate(const QString& t) { return isLessonTemplate(t) || isMarksTemplate(t) || DAFTAR_PAGES.contains(t); }
+bool isDaftarTemplate(const QString& t) { return isLessonTemplate(t) || isMarksTemplate(t) || DAFTAR_PAGES.contains(t) || isTeacherTemplate(t); }
 QString lessonTemplateFor(int i) { return LESSON_TEMPLATES[((i % 6) + 6) % 6]; }
 
 void drawDaftarPage(Canvas& c, const QString& tmpl, double w, double h, const QString& paper) {
@@ -674,7 +682,10 @@ std::vector<std::pair<QString, Slot>> daftarSlotList(const QString& tmpl, double
   return out;
 }
 
-TableLayout holidaysLayout(double w, double h) {
+TableLayout scaleToPage(const TableLayout& t, double w, double h) { return scaleTable(t, w, h); }
+
+TableLayout holidaysLayout(double w, double h, const QString& tmpl) {
+  if (tmpl == QLatin1String("daftar-t-holidays")) return scaleTable(teacherHolidaysTable(), w, h);
   const HolidaysBase Hb = holidaysBase(A4W, A4H);
   return scaleTable({columns(holidayCols(), M, A4W - M), Hb.top + Hb.headH, Hb.rowH, Hb.rows}, w, h);
 }
@@ -685,10 +696,25 @@ const LessonLayout::Col& LessonLayout::col(const QString& key) const {
   return cols.front();
 }
 
-LessonLayout lessonLayout(double w, double h) {
-  const LessonBase L = lessonBase(A4W, A4H);
+bool LessonLayout::has(const QString& key) const {
+  return std::any_of(cols.begin(), cols.end(), [&](const Col& c) { return c.key == key; });
+}
+
+LessonLayout lessonLayout(double w, double h, const QString& tmpl) {
   const Fit f = fit(w, h);
   LessonLayout out;
+  if (tmpl == QLatin1String("daftar-t-lessons")) {
+    const LessonLayout T = teacherLessonLayout();
+    for (const LessonLayout::Col& c : T.cols) out.cols.push_back({c.key, f.ox + c.x0 * f.k, f.ox + c.x1 * f.k});
+    out.x0 = f.ox + T.x0 * f.k;
+    out.x1 = f.ox + T.x1 * f.k;
+    out.bodyTop = f.oy + T.bodyTop * f.k;
+    out.bodyBottom = f.oy + T.bodyBottom * f.k;
+    out.step = T.step * f.k;
+    out.rows = T.rows;
+    return out;
+  }
+  const LessonBase L = lessonBase(A4W, A4H);
   for (const LessonCol& c : L.cols) out.cols.push_back({c.key, f.ox + c.x0 * f.k, f.ox + c.x1 * f.k});
   out.x0 = f.ox + L.x0 * f.k;
   out.x1 = f.ox + L.x1 * f.k;
@@ -724,6 +750,7 @@ TimetableLayout timetableLayout(double w, double h) {
 }
 
 TableLayout marksLayout(const QString& tmpl, double w, double h) {
+  if (isTeacherMarks(tmpl)) return scaleTable(teacherMarksTable(tmpl), w, h);
   const MarksBase B = marksBase(marksSpec(tmpl).value_or(MarksSpec{}));
   return scaleTable({columns(B.cols, M, A4W - M), B.top + B.headH, B.rowH, B.rows}, w, h);
 }

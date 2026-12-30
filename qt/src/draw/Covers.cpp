@@ -1242,6 +1242,11 @@ CoverText coverText(const QString& design, double w, double h, const QString& co
     const QString title = color.isEmpty() ? QStringLiteral("#3b2a1a") : shade(color, -0.15);
     return {{60 * sx, (L.titleY - 70) * sy, 674 * sx, 124 * sy}, {241 * sx, h - 48 * sy, 150 * sx, 0}, "center", title, "#fffaf0", "book", 92, 22, "sans", true};
   }
+  if (design == "lavande") {
+    // On the band, in calligraphy; the year at the bottom left.
+    const double sx = w / 794, sy = h / 1123;
+    return {{20 * sx, 410 * sy, 620 * sx, 100 * sy}, {60 * sx, h - 84 * sy, 150 * sx, 0}, "center", "#1f1a26", "#1f1a26", "cursive-fr", 72, 21, "sans", true};
+  }
   if (design == "nuit") {
     const Box p = nightPanel(w, h);
     return {{p.x + 40, p.y + 46, p.w - 80, std::min(110.0, p.h * 0.2)}, {p.x + 30, p.y + p.h - 64, p.w - 60, 0}, "center", "#1f2937", "#6b7280", "book", 46, 16, "sans"};

@@ -55,6 +55,17 @@ const std::vector<PaperTemplate>& paperTemplates() {
       {"daftar-marks-s1-3am", "Mark sheet (1st term)", "teacher", true, false},
       {"daftar-marks-s2-3am", "Mark sheet (2nd term)", "teacher", true, false},
       {"daftar-tankiit-title", "Tankiit title page", "teacher", true, false},
+      // The teacher's own layout (draw/DaftarTeacher).
+      {"daftar-t-lessons", "Lesson log (lavender)", "teacher", true, false},
+      {"daftar-t-marks-a", "Mark sheet, both terms (lavender)", "teacher", true, false},
+      {"daftar-t-marks-b", "Mark sheet, exams (lavender)", "teacher", true, false},
+      {"daftar-t-profile", "Personal page (lavender)", "teacher", true, false},
+      {"daftar-t-holidays", "Holidays (lavender)", "teacher", true, false},
+      {"daftar-t-classes", "Classes and timetable (lavender)", "teacher", true, false},
+      {"daftar-t-dates", "Dates and leaves (lavender)", "teacher", true, false},
+      {"daftar-t-charter", "Class charter (lavender)", "teacher", true, true},
+      {"daftar-t-calendar-2026", "School calendar (lavender)", "teacher", true, true},
+      {"daftar-t-level-1ac", "Level divider (lavender)", "teacher", true, true},
   };
   return t;
 }

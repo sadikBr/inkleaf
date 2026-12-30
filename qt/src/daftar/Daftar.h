@@ -45,6 +45,9 @@ struct Meta {
   int tests = 3;
   bool activities = true, average = true;
   bool isTankiit() const { return variant == QStringLiteral("tankiit"); }
+  /// The pages' layout: "" (Inkleaf's) or "teacher" (the teacher's own lavender daftar, draw/DaftarTeacher).
+  QString layout;
+  bool isTeacher() const { return layout == QStringLiteral("teacher"); }
   /// The font of what the daftar writes (and of its text boxes): a font preset
   /// id (draw/Fonts), "sans" (Clean) unless the teacher chose another.
   QString font = QStringLiteral("sans");
@@ -90,9 +93,9 @@ struct InkRect {
   double x0, y0, x1, y1;
 };
 /// The first free grid row on a lesson page below what's written there (one row left empty), or none when fewer than `need` rows remain.
-std::optional<int> nextFreeRow(const std::vector<InkRect>& ink, double w, double h, int need = 3);
+std::optional<int> nextFreeRow(const std::vector<InkRect>& ink, double w, double h, int need = 3, const QString& tmpl = QString());
 /// A new lesson entry's text boxes on row `row`: date, class and (from the timetable) time.
-std::vector<ed::El> lessonEntry(const Meta& meta, const QString& cls, int row, double w, double h, const QDateTime& now, const QSet<QString>& logged = {});
+std::vector<ed::El> lessonEntry(const Meta& meta, const QString& cls, int row, double w, double h, const QDateTime& now, const QSet<QString>& logged = {}, const QString& tmpl = QString());
 
 // --- holidays
 /// Days from `from` to `to`, both included.
@@ -100,7 +103,7 @@ double holidayDays(const Holiday& hd);
 std::optional<Holiday> holidayOn(const Meta& meta, const QDate& d);
 /// Morocco's fixed-date public holidays in a school year ("2026-2027").
 std::vector<Holiday> nationalHolidays(const QString& year);
-std::vector<ed::El> holidayElements(const Meta& meta, double w, double h, int z0 = 0);
+std::vector<ed::El> holidayElements(const Meta& meta, double w, double h, int z0 = 0, const QString& tmpl = QString());
 
 // --- students
 struct Student {
@@ -120,7 +123,7 @@ struct Outline {
 };
 const std::vector<Outline>& outlines();
 /// An outline written down the activities column from row `row`, one line per row.
-std::vector<ed::El> outlineElements(const QStringList& lines, int row, double w, double h);
+std::vector<ed::El> outlineElements(const QStringList& lines, int row, double w, double h, const QString& tmpl = QString());
 
 // --- exporting a class
 struct Range {
@@ -140,6 +143,12 @@ std::vector<int> classExportPages(const std::vector<PageInfo>& pages, const QStr
 QJsonObject createDaftar(const QString& title, const QString& folderId, const QString& coverColor, const Meta& meta, const QString& design = QStringLiteral("zellige"));
 /// Adds a lesson page at the end of a class's section; returns it.
 QJsonObject addLessonPage(const QJsonObject& nb, const Meta& meta, const QString& cls);
+/// A class's lesson page template (the teacher's layout has one for all).
+QString lessonPageTemplate(const Meta& meta, const QString& cls);
+/// The teacher's layout: the classes by level, in the order they come.
+std::vector<std::pair<QString, QStringList>> levelGroups(const QStringList& classes);
+/// The teacher's layout: her class charter's text, on its page (made once; hers to change).
+std::vector<ed::El> charterElements(const Meta& meta, double w, double h);
 /// A lesson written for class `cls` on `date` (its row: the date, class and time
 /// from the timetable, and `lines` in the activities), in the next free row of
 /// the class's lesson pages, or on a new one. Returns { pageId, newPage, ids }.

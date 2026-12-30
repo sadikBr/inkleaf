@@ -49,6 +49,7 @@ daftar::Meta metaFrom(const DaftarApi& api, const QVariantMap& r) {
   m.activities = r.value("activities", true).toBool();
   m.average = r.value("average", true).toBool();
   m.font = r.value("font").toString().isEmpty() ? QStringLiteral("sans") : r.value("font").toString();
+  m.layout = r.value("layout").toString() == QStringLiteral("teacher") ? QStringLiteral("teacher") : QString();
   for (const QJsonValue& v : parseArray(r.value("timetable"))) {
     const QJsonObject l = v.toObject();
     if (m.classes.contains(l["cls"].toString())) m.timetable.push_back({l["day"].toInt(), l["start"].toString(), l["end"].toString(), l["cls"].toString()});
@@ -121,7 +122,8 @@ QVariantMap DaftarApi::formValues(const QVariant& meta, const QString& title) co
           {"tests", m ? m->tests : 3},
           {"activities", m ? m->activities : true},
           {"average", m ? m->average : true},
-          {"font", m ? m->font : QStringLiteral("sans")}};
+          {"font", m ? m->font : QStringLiteral("sans")},
+          {"layout", m ? m->layout : QString()}};
 }
 
 QVariant DaftarApi::validate(const QVariantMap& v) const {

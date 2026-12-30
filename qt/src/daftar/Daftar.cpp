@@ -14,6 +14,7 @@
 #include "../draw/Elements.h"
 #include "../draw/Fonts.h"
 #include "../draw/DaftarPapers.h"
+#include "../draw/DaftarTeacher.h"
 #include "Store.h"
 
 namespace daftar {
@@ -97,6 +98,8 @@ QJsonObject Meta::toJson() const {
   if (!classColors.isEmpty()) o["classColors"] = classColors;
   if (font != QStringLiteral("sans")) o["font"] = font;
   else o.remove("font");
+  if (isTeacher()) o["layout"] = layout;
+  else o.remove("layout");
   if (isTankiit()) {
     o["variant"] = variant;
     o["marks"] = QJsonObject{{"tests", tests}, {"activities", activities}, {"average", average}};
@@ -129,11 +132,12 @@ Meta Meta::fromJson(const QJsonObject& o) {
   m.variant = o["variant"].toString();
   m.font = o["font"].toString("sans");
   if (m.font.isEmpty()) m.font = "sans";
+  m.layout = o["layout"].toString() == QStringLiteral("teacher") ? QStringLiteral("teacher") : QString();
   const QJsonObject marks = o["marks"].toObject();
   m.tests = std::clamp(marks["tests"].toInt(3), 1, 4);
   m.activities = marks["activities"].toBool(true);
   m.average = marks["average"].toBool(true);
-  static const QStringList known{"kind", "year", "region", "directorate", "school", "teacher", "payroll", "subject", "classes", "timetable", "holidays", "classColors", "variant", "marks", "font"};
+  static const QStringList known{"kind", "year", "region", "directorate", "school", "teacher", "payroll", "subject", "classes", "timetable", "holidays", "classColors", "variant", "marks", "font", "layout"};
   for (auto it = o.begin(); it != o.end(); ++it)
     if (!known.contains(it.key())) m.extra[it.key()] = it.value();
   return m;
@@ -164,6 +168,100 @@ QString isoDate(const QDate& d) { return QString::number(d.year()) + "-" + pad(d
 
 // --- filling pages in ---------------------------------------------------------------------
 
+namespace {
+
+/// A4 coordinates on a page of another size.
+struct Fit {
+  double k, ox, oy;
+  explicit Fit(double w, double h) : k(std::min(w / 794, h / 1123)), ox((w - 794 * k) / 2), oy((h - 1123 * k) / 2) {}
+  double x(double v) const { return ox + v * k; }
+  double y(double v) const { return oy + v * k; }
+};
+
+/// The teacher's classes page: each level's classes in its row, and the timetable's sessions.
+std::vector<ed::El> teacherClassElements(const Meta& meta, double w, double h, int z0) {
+  const Fit f(w, h);
+  std::vector<ed::El> out;
+  auto put = [&](double x0, double x1, double y0, double y1, const QString& t, double size, bool bold, const QString& color) {
+    const double fs = std::max(8.0, std::min(size, (x1 - x0 - 6) / std::max(1, int(t.size())) * 1.9));
+    ed::El e = text(f.x(x0 + 3), f.y((y0 + y1) / 2) - fs * 1.35 * f.k / 2 * 0 - fs * 0.68, (x1 - x0 - 6) * f.k, t, jsRound(fs * 2) / 2, color);
+    e.z = z0 + double(out.size());
+    e.bold = bold;
+    e.align = "center";
+    e.font = "sans";
+    e.role = "daftar-field";
+    out.push_back(std::move(e));
+  };
+  const draw::ClassRows R = draw::teacherClassRows();
+  const auto groups = levelGroups(meta.classes);
+  for (size_t i = 0; i < groups.size() && i < R.rows.size(); ++i) {
+    const auto& row = R.rows[i];
+    const QString name = draw::levelName(groups[i].first);
+    put(row.label.x0, row.label.x1, row.y0, row.y1, name.isEmpty() ? QStringLiteral("أقسام") : name, 13, true, VALUE);
+    for (int k = 0; k < groups[i].second.size() && k < int(row.cells.size()); ++k) put(row.cells[size_t(k)].x0, row.cells[size_t(k)].x1, row.y0, row.y1, groups[i].second[k], 14, true, VALUE);
+  }
+  const draw::SessionGrid G = draw::teacherSessions();
+  QSet<QString> done;
+  for (const Lesson& l : meta.timetable) {
+    if (l.day < 1 || l.day > 6) continue;
+    const int from = mins(l.start), to = mins(l.end);
+    for (int hr = from / 60; hr * 60 < to; ++hr) {
+      const int s = draw::SessionGrid::sessionOf(hr);
+      const QString key = QStringLiteral("%1/%2").arg(l.day).arg(s);
+      if (s < 0 || done.contains(key)) continue;
+      done.insert(key);
+      const draw::Column& c = G.sessions[size_t(s)];
+      const double y0 = G.dayTop[size_t(l.day - 1)];
+      put(c.x0, c.x1, y0, y0 + G.rowH, l.cls, 12, true, meta.colorOf(l.cls));
+    }
+  }
+  return out;
+}
+
+/// The teacher's calendar: her holidays shaded.
+std::vector<ed::El> calendarElements(const Meta& meta, double w, double h, int year) {
+  const Fit f(w, h);
+  std::vector<ed::El> out;
+  for (const Holiday& hd : meta.holidays) {
+    const QDate a = dateOf(hd.from), b = dateOf(hd.to.isEmpty() ? hd.from : hd.to);
+    if (!a.isValid() || !b.isValid()) continue;
+    for (QDate d = a; d <= b && a.daysTo(d) < 120; d = d.addDays(1)) {
+      const draw::DayCell cell = draw::calendarCell(year, d);
+      if (!cell.ok) continue;
+      ed::El e;
+      e.id = ed::newId();
+      e.kind = ed::Kind::Shape;
+      e.z = -50 + double(out.size()) * 0.001;
+      e.color = "#9b7fc4";
+      e.width = 0.5;
+      e.fill = QStringLiteral("rgba(155, 127, 196, 0.38)");
+      e.role = "daftar-field";
+      const double x0 = f.x(cell.x + 0.6), y0 = f.y(cell.y + 0.6), x1 = f.x(cell.x + cell.w - 0.6), y1 = f.y(cell.y + cell.h - 0.6);
+      e.shape.kind = "rectangle";
+      e.shape.points = {{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}};
+      out.push_back(std::move(e));
+    }
+  }
+  return out;
+}
+
+/// The charter's foot: the subject and the teacher.
+std::vector<ed::El> charterSignature(const Meta& meta, double w, double h) {
+  const Fit f(w, h);
+  QStringList lines;
+  if (!meta.subject.trimmed().isEmpty()) lines << QStringLiteral("مادة ") + meta.subject.trimmed();
+  if (!meta.teacher.trimmed().isEmpty()) lines << QStringLiteral("الأستاذ(ة): ") + meta.teacher.trimmed();
+  if (lines.isEmpty()) return {};
+  ed::El e = text(f.x(52), f.y(1040), 300 * f.k, lines.join('\n'), 13, "#1f1a26");
+  e.bold = true;
+  e.align = "center";
+  e.font = "sans";
+  e.role = "daftar-field";
+  return {e};
+}
+
+}  // namespace
+
 std::vector<ed::El> pageElements(const QString& tmpl, const Meta& meta, const QString& cls, double w, double h) {
   const QHash<QString, QString> v = values(meta, cls);
   std::vector<ed::El> out;
@@ -176,8 +274,14 @@ std::vector<ed::El> pageElements(const QString& tmpl, const Meta& meta, const QS
   }
   if (tmpl == "daftar-timetable")
     for (ed::El& e : timetableElements(meta, w, h)) out.push_back(std::move(e));
-  if (tmpl == "daftar-holidays")
-    for (ed::El& e : holidayElements(meta, w, h, int(out.size()))) out.push_back(std::move(e));
+  if (tmpl == "daftar-holidays" || tmpl == "daftar-t-holidays")
+    for (ed::El& e : holidayElements(meta, w, h, int(out.size()), tmpl)) out.push_back(std::move(e));
+  if (tmpl == "daftar-t-classes")
+    for (ed::El& e : teacherClassElements(meta, w, h, int(out.size()))) out.push_back(std::move(e));
+  if (tmpl.startsWith("daftar-t-calendar-"))
+    for (ed::El& e : calendarElements(meta, w, h, tmpl.mid(18).toInt())) out.push_back(std::move(e));
+  if (tmpl == "daftar-t-charter")
+    for (ed::El& e : charterSignature(meta, w, h)) out.push_back(std::move(e));
   useFont(out, meta);
   return out;
 }

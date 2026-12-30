@@ -301,6 +301,16 @@ pub const TEMPLATES: &[&str] = &[
     "cover-hassan",
     "cover-koutoubia",
     "cover-qandil",
+    "cover-lavande",
+    // The teacher's own layout (its calendars and level dividers: is_teacher_template).
+    "daftar-t-profile",
+    "daftar-t-holidays",
+    "daftar-t-classes",
+    "daftar-t-dates",
+    "daftar-t-charter",
+    "daftar-t-lessons",
+    "daftar-t-marks-a",
+    "daftar-t-marks-b",
 ];
 
 /// A daftar tankiit's mark sheet: "daftar-marks-s<1|2>-<1..4>[a][m]" (its term,
@@ -314,8 +324,17 @@ fn is_marks_template(t: &str) -> bool {
     matches!(&rest[3..], "" | "a" | "m" | "am")
 }
 
+/// The teacher's layout's school calendar of a year ("daftar-t-calendar-2026")
+/// and its level dividers ("daftar-t-level-1ac"…).
+fn is_teacher_template(t: &str) -> bool {
+    if let Some(year) = t.strip_prefix("daftar-t-calendar-") {
+        return year.len() == 4 && year.bytes().all(|b| b.is_ascii_digit());
+    }
+    matches!(t.strip_prefix("daftar-t-level-"), Some("1ac" | "2ac" | "3ac" | "tc" | "1bac" | "2bac" | "x"))
+}
+
 fn validate_template(t: &str) -> AppResult<()> {
-    if TEMPLATES.contains(&t) || is_marks_template(t) {
+    if TEMPLATES.contains(&t) || is_marks_template(t) || is_teacher_template(t) {
         Ok(())
     } else {
         Err(AppError::Invalid(format!("unknown page template '{t}'")))
@@ -2660,6 +2679,16 @@ mod tests {
             assert!(validate_template(t).is_ok(), "{t}");
         }
         for t in ["daftar-marks-s3-3am", "daftar-marks-s1-5", "daftar-marks-s1-3ma", "daftar-marks-s1-", "daftar-marks-s1-3amx"] {
+            assert!(validate_template(t).is_err(), "{t}");
+        }
+    }
+
+    #[test]
+    fn teacher_layout_pages_are_known_templates() {
+        for t in ["daftar-t-calendar-2026", "daftar-t-level-1ac", "daftar-t-level-2bac", "daftar-t-level-x", "daftar-t-lessons", "daftar-t-marks-b"] {
+            assert!(validate_template(t).is_ok(), "{t}");
+        }
+        for t in ["daftar-t-calendar-26", "daftar-t-calendar-2026x", "daftar-t-level-4ac", "daftar-t-level-", "daftar-t-marks-c"] {
             assert!(validate_template(t).is_err(), "{t}");
         }
     }

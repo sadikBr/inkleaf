@@ -25,6 +25,8 @@ int marksTerm(const QString& t);
 QString marksTemplate(int term, int tests, bool activities, bool average);
 /// Students on a mark sheet.
 constexpr int MARKS_ROWS = 40;
+/// Students on this mark sheet (the teacher's layout has fewer rows).
+int marksRows(const QString& t);
 /// The lesson page colour of the class at `classIndex`.
 QString lessonTemplateFor(int classIndex);
 
@@ -49,7 +51,9 @@ struct TableLayout {
   double top, rowH;
   int rows;
 };
-TableLayout holidaysLayout(double w, double h);
+TableLayout holidaysLayout(double w, double h, const QString& tmpl = QString());
+/// A table laid out on A4, on a page of another size.
+TableLayout scaleToPage(const TableLayout& t, double w, double h);
 
 /// A lesson page's table (page coordinates): columns right to left (date,
 /// class, time, activities, sign) over a squared body of `rows` rows.
@@ -62,8 +66,10 @@ struct LessonLayout {
   double x0, x1, bodyTop, bodyBottom, step;
   int rows;
   const Col& col(const QString& key) const;
+  bool has(const QString& key) const;
 };
-LessonLayout lessonLayout(double w, double h);
+/// (`tmpl`: the lesson page's template; the teacher's layout has its own columns.)
+LessonLayout lessonLayout(double w, double h, const QString& tmpl = QString());
 
 /// The timetable page (page coordinates): Monday to Saturday right to left, 08:00 to 18:00.
 struct TimetableLayout {

@@ -82,6 +82,7 @@ qt_add_executable(inkleaf
   src/draw/Papers.h src/draw/Papers.cpp
   src/draw/Covers.h src/draw/Covers.cpp
   src/draw/DaftarCovers.h src/draw/DaftarCovers.cpp
+  src/draw/DaftarTeacher.h src/draw/DaftarTeacher.cpp
   src/draw/DaftarPapers.h src/draw/DaftarPapers.cpp
   src/draw/Freehand.h src/draw/Freehand.cpp
   src/draw/Strokes.h src/draw/Strokes.cpp

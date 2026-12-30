@@ -13,6 +13,7 @@
 #include <initializer_list>
 
 #include "../Canvas.h"
+#include "DaftarTeacher.h"
 
 namespace draw {
 namespace {
@@ -1014,6 +1015,7 @@ const std::vector<CoverDesign>& daftarCoverDesigns() {
       {"hassan", "Hassan Tower", "cover-hassan"},
       {"koutoubia", "Koutoubia", "cover-koutoubia"},
       {"qandil", "Arch & lanterns", "cover-qandil"},
+      {"lavande", "Lavender", "cover-lavande"},
   };
   return d;
 }
@@ -1028,9 +1030,14 @@ PosterLayout posterLayout(const QString& design) {
 Box nightPanel(double w, double h) { return {kNight.x * w / W, kNight.y * h / H, kNight.w * w / W, kNight.h * h / H}; }
 
 bool drawDaftarCover(Canvas& c, const QString& design, double w, double h, const QString& color) {
-  if (design != "nuit" && !isPosterCover(design)) return false;
+  if (design != "nuit" && design != "lavande" && !isPosterCover(design)) return false;
   c.save();
   c.scale(w / W, h / H);
+  if (design == "lavande") {
+    drawLavenderCover(c, color);
+    c.restore();
+    return true;
+  }
   const QColor k = hex(color);
   if (design == "nuit") drawNight(c, k);
   else if (design == "hassan") drawHassan(c, k);
