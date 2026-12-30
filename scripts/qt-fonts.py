@@ -41,6 +41,10 @@ FACES = [
     ("baloo-bhaijaan-2", "5.3.0", 700, "normal", "arabic"),
     ("aref-ruqaa", "5.3.0", 400, "normal", "arabic"),
     ("amiri", "5.3.0", 400, "normal", "arabic"),
+    ("amiri", "5.3.0", 700, "normal", "arabic"),
+    # The daftar pages' printed text (qt/src/draw/DaftarPapers.cpp); their titles are in Amiri.
+    ("ibm-plex-sans-arabic", "5.3.0", 400, "normal", "arabic"),
+    ("ibm-plex-sans-arabic", "5.3.0", 700, "normal", "arabic"),
     ("rakkas", "5.3.0", 400, "normal", "arabic"),
     ("changa", "5.3.0", 400, "normal", "arabic"),
     ("marhey", "5.3.0", 400, "normal", "arabic"),

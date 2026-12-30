@@ -3,6 +3,7 @@
 #include <QRegularExpression>
 #include <QStringList>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <optional>
@@ -49,13 +50,25 @@ QString tint(const QString& hex, double k) {
   auto ch = [&](int v) { return int(jsRound(v + (255 - v) * k)); };
   return QString("rgb(%1, %2, %3)").arg(ch(n >> 16)).arg(ch((n >> 8) & 255)).arg(ch(n & 255));
 }
+/// Mixes a #rrggbb colour with black.
+QString deep(const QString& hex, double k) {
+  const int n = hex.mid(1).toInt(nullptr, 16);
+  auto ch = [&](int v) { return int(jsRound(v * (1 - k))); };
+  return QString("rgb(%1, %2, %3)").arg(ch(n >> 16)).arg(ch((n >> 8) & 255)).arg(ch(n & 255));
+}
 
 // --- text ----------------------------------------------------------------------
+
+/// The pages' printed text: IBM Plex Sans Arabic (Inter for what it lacks);
+/// their titles in Amiri.
+QString pageFont(double size, bool bold, bool title = false) {
+  return QStringLiteral("%1%2px %3").arg(bold ? "bold " : "").arg(jsNumber(size)).arg(title ? QStringLiteral("\"Amiri\", \"IBM Plex Sans Arabic\", \"Inter\"") : QStringLiteral("\"IBM Plex Sans Arabic\", \"Inter\", \"Noto Sans Arabic\""));
+}
 
 /// Width of a label.
 double labelWidth(const QString& s, double size, bool bold = false) {
   static Canvas* measurer = new Canvas(300, 150);
-  measurer->setFont(fontCss("sans", size, bold, false, isRtl(s)));
+  measurer->setFont(pageFont(size, bold));
   return measurer->textWidth(s);
 }
 
@@ -65,12 +78,14 @@ struct TextOpts {
   QString color;
   /// Where x is: the text's right edge (default, for Arabic), left edge or centre.
   char anchor = 'r';
+  /// A title (in Amiri).
+  bool title = false;
 };
 
 double text(Canvas& c, const QString& s, double x, double y, const TextOpts& o) {
   c.save();
   const bool rtl = isRtl(s);
-  c.setFont(fontCss("sans", o.size, o.bold, false, rtl));
+  c.setFont(pageFont(o.size, o.bold, o.title));
   c.setFill(o.color.isEmpty() ? INK : o.color);
   c.setTextBaseline("alphabetic");
   c.setTextAlign("left");
@@ -81,6 +96,7 @@ double text(Canvas& c, const QString& s, double x, double y, const TextOpts& o) 
   return w;
 }
 TextOpts T(double size, bool bold = false, const QString& color = {}, char anchor = 'r') { return {size, bold, color, anchor}; }
+TextOpts Title(double size, const QString& color = {}, char anchor = 'c') { return {size, true, color, anchor, true}; }
 
 // --- shapes ----------------------------------------------------------------------
 
@@ -112,36 +128,77 @@ void dotted(Canvas& c, double x0, double x1, double y, const QString& color = "r
   for (double x = std::max(x0, x1); x > std::min(x0, x1); x -= 4) c.fillRect(x - 1.1, y, 1.1, 1.1);
 }
 
-/// The strip of small diamonds along the top of the printed pages.
+void star8(Canvas& c, double cx, double cy, double r, double turn);
+
+/// A band of small eight-pointed stars along the top of the page (and a thinner one at the bottom).
 void topStrip(Canvas& c, double w, const QString& accent) {
-  const double hgt = 24;
-  c.setFill(tint(accent, 0.82));
-  c.fillRect(0, 0, w, hgt);
-  c.setFill(tint(accent, 0.62));
-  c.beginPath();
-  for (double x = 8; x < w; x += 16) {
-    for (const auto& [cx, cy] : {std::pair<double, double>{x, 6}, {x + 8, 18}}) {
-      c.moveTo(cx, cy - 5);
-      c.lineTo(cx + 5, cy);
-      c.lineTo(cx, cy + 5);
-      c.lineTo(cx - 5, cy);
-      c.closePath();
+  for (const auto& [y0, hgt, r] : {std::array<double, 3>{0, 22, 6.2}, std::array<double, 3>{1123 - 12, 12, 3.6}}) {
+    c.setFill(tint(accent, 0.84));
+    c.fillRect(0, y0, w, hgt);
+    c.setFill(tint(accent, 0.55));
+    for (double x = 11; x < w; x += 22) {
+      star8(c, x, y0 + hgt / 2, r, M_PI / 8);
+      c.fill();
     }
+    c.setFill("#ffffff");
+    for (double x = 22; x < w; x += 22) {
+      c.beginPath();
+      c.arc(x, y0 + hgt / 2, r * 0.32, 0, 2 * M_PI);
+      c.fill();
+    }
+    line(c, 0, y0 == 0 ? hgt : y0, w, y0 == 0 ? hgt : y0, tint(accent, 0.35), 1.2);
   }
+}
+
+/// A small rosette: a star with a lighter star and a dot inside.
+void rosette(Canvas& c, double x, double y, double r, const QString& accent) {
+  star8(c, x, y, r, M_PI / 8);
+  c.setFill(accent);
+  c.fill();
+  star8(c, x, y, r * 0.58, 0);
+  c.setFill(tint(accent, 0.7));
+  c.fill();
+  c.beginPath();
+  c.arc(x, y, r * 0.2, 0, 2 * M_PI);
+  c.setFill(accent);
   c.fill();
 }
 
-/// A page heading: Arabic, large and bold (`fr` is not shown: Arabic only).
-void heading(Canvas& c, const QString& ar, const QString& fr, double w, double y) {
+/// A page heading in Amiri on a soft band, a rosette and a fine line each side of it.
+void heading(Canvas& c, const QString& ar, const QString& fr, double w, double y, const QString& accent = PURPLE) {
   Q_UNUSED(fr);
-  text(c, ar, w / 2, y + 8, T(26, true, {}, 'c'));
+  const double size = ar.size() > 26 ? 27 : 30;
+  static Canvas* measurer = new Canvas(300, 150);
+  measurer->setFont(pageFont(size, true, true));
+  const double tw = measurer->textWidth(ar), bw = tw + 64, cx = w / 2;
+  c.setFill(tint(accent, 0.9));
+  roundRect(c, cx - bw / 2, y - 22, bw, 42, 21);
+  c.fill();
+  for (double sd : {-1.0, 1.0}) {
+    const double x0 = cx + sd * (bw / 2 + 12), x1 = cx + sd * std::min(bw / 2 + 120, w / 2 - 56);
+    line(c, x0, y - 1, x1, y - 1, tint(accent, 0.45), 1.2);
+    c.beginPath();
+    c.arc(x1, y - 1, 2.4, 0, 2 * M_PI);
+    c.setFill(tint(accent, 0.45));
+    c.fill();
+    rosette(c, cx + sd * (bw / 2 - 2), y - 1, 9, accent);
+  }
+  text(c, ar, cx, y + 9, Title(size, deep(accent, 0.25)));
 }
 
-/// A rounded band across the page with a white section name.
+/// A rounded band across the page with a white section name and a small star each end.
 void sectionBand(Canvas& c, const QString& label, const QString& fr, double x0, double x1, double y, const QString& accent) {
   c.setFill(accent);
-  roundRect(c, x0, y, x1 - x0, 32, 14);
+  roundRect(c, x0, y, x1 - x0, 32, 16);
   c.fill();
+  c.setFill(tint(accent, 0.25));
+  roundRect(c, x0 + 3, y + 3, x1 - x0 - 6, 13, 8);
+  c.fill();
+  for (double x : {x0 + 20, x1 - 20}) {
+    star8(c, x, y + 16, 7, M_PI / 8);
+    c.setFill(tint(accent, 0.75));
+    c.fill();
+  }
   Q_UNUSED(fr);
   text(c, label, (x0 + x1) / 2, y + 22, T(15, true, "#ffffff", 'c'));
 }
@@ -178,12 +235,26 @@ void table(Canvas& c, const std::vector<Col>& cols, double x0, double x1, double
   const double headH = o.headH;
   const std::vector<Column> edges = columns(cols, x0, x1);
   const double bottom = y0 + headH + rows * rowH;
-  if (o.stripes) {
-    c.setFill("rgba(40, 30, 60, 0.06)");
-    for (int r = 1; r < rows; r += 2) c.fillRect(x0, y0 + headH + r * rowH, x1 - x0, rowH);
+  // Every other row lightly tinted, the numbers' column a little more.
+  c.setFill(o.stripes ? tint(accent, 0.9) : tint(accent, 0.95));
+  for (int r = 1; r < rows; r += 2) c.fillRect(x0, y0 + headH + r * rowH, x1 - x0, rowH);
+  if (o.numberFrom > 0) {
+    c.setFill(tint(accent, 0.88));
+    c.fillRect(edges[0].x0, y0 + headH, edges[0].x1 - edges[0].x0, rows * rowH);
   }
+  // The header: the accent, rounded at the top, a lighter line along its foot.
   c.setFill(accent);
-  c.fillRect(x0, y0, x1 - x0, headH);
+  c.beginPath();
+  c.moveTo(x0, y0 + headH);
+  c.lineTo(x0, y0 + 8);
+  c.quadraticCurveTo(x0, y0, x0 + 8, y0);
+  c.lineTo(x1 - 8, y0);
+  c.quadraticCurveTo(x1, y0, x1, y0 + 8);
+  c.lineTo(x1, y0 + headH);
+  c.closePath();
+  c.fill();
+  c.setFill(tint(accent, 0.55));
+  c.fillRect(x0, y0 + headH - 3, x1 - x0, 3);
   for (size_t i = 0; i < edges.size(); ++i) {
     const Col& col = cols[i];
     const Column& e = edges[i];
@@ -208,21 +279,27 @@ void table(Canvas& c, const std::vector<Col>& cols, double x0, double x1, double
   }
   c.setStroke(accent);
   c.setLineWidth(1.4);
-  c.strokeRect(x0, y0, x1 - x0, bottom - y0);
+  c.beginPath();
+  c.moveTo(x0, y0 + 8);
+  c.lineTo(x0, bottom);
+  c.lineTo(x1, bottom);
+  c.lineTo(x1, y0 + 8);
+  c.stroke();
 }
 
 /// "label :" then a dotted line to `xEnd`; returns where its value goes.
+QString g_labelInk = INK;  // (the page being drawn's: drawPage sets it)
 Slot field(Canvas& c, const QString& label, double xRight, double xEnd, double y, double size = 13.5) {
-  const double lw = text(c, label + " :", xRight, y, T(size, true));
+  const double lw = text(c, label + " :", xRight, y, T(size, true, g_labelInk));
   dotted(c, xRight - lw - 6, xEnd, y + 2);
   return {xEnd, y - size - 3, std::max(30.0, xRight - lw - 10 - xEnd)};
 }
 
 /// Signature lines for the teacher, the head and the inspector.
 void signatures(Canvas& c, double w, double y, double m) {
-  text(c, "السيد(ة) الأستاذ(ة):", w - m, y, T(13, true));
-  text(c, "السيد(ة) المدير(ة):", w / 2 + 50, y + 14, T(13, true));
-  text(c, "السيد(ة) المفتش(ة):", m + 130, y + 28, T(13, true));
+  text(c, "السيد(ة) الأستاذ(ة):", w - m, y, T(13, true, g_labelInk));
+  text(c, "السيد(ة) المدير(ة):", w / 2 + 50, y + 14, T(13, true, g_labelInk));
+  text(c, "السيد(ة) المفتش(ة):", m + 130, y + 28, T(13, true, g_labelInk));
 }
 
 void star8(Canvas& c, double cx, double cy, double r, double turn) {
@@ -426,26 +503,84 @@ struct SlotMap {
 /// Draws a daftar page and returns the slots where its values go.
 SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
   const QString accent = accentOf(t);
+  g_labelInk = deep(accent, 0.35);
   SlotMap out;
   const double mid = w / 2;
   if (t == "daftar-title" || t == "daftar-tankiit-title") {
-    c.setStroke(tint(accent, 0.35));
-    c.setLineWidth(2);
-    c.strokeRect(28, 28, w - 56, h - 56);
-    c.setLineWidth(0.8);
-    c.strokeRect(34, 34, w - 68, h - 68);
-    text(c, "بسم الله الرحمن الرحيم", mid, 92, T(22, true, {}, 'c'));
+    // An ornamental frame: a band of stars between two rules, rosettes at the corners.
+    c.setFill(tint(accent, 0.9));
+    c.fillRect(22, 22, w - 44, h - 44);
+    c.setFill("#ffffff");
+    c.fillRect(40, 40, w - 80, h - 80);
+    c.setStroke(accent);
+    c.setLineWidth(1.6);
+    c.strokeRect(22, 22, w - 44, h - 44);
+    c.setLineWidth(0.9);
+    c.strokeRect(40, 40, w - 80, h - 80);
+    c.setFill(tint(accent, 0.6));
+    for (double x = 62; x < w - 50; x += 24)
+      for (double y : {31.0, h - 31}) {
+        star8(c, x, y, 4.2, M_PI / 8);
+        c.fill();
+      }
+    for (double y = 62; y < h - 50; y += 24)
+      for (double x : {31.0, w - 31}) {
+        star8(c, x, y, 4.2, M_PI / 8);
+        c.fill();
+      }
+    for (const auto& [x, y] : {std::pair<double, double>{31, 31}, {w - 31, 31}, {31, h - 31}, {w - 31, h - 31}}) rosette(c, x, y, 15, accent);
+    text(c, "بسم الله الرحمن الرحيم", mid, 96, Title(26, deep(accent, 0.3)));
     out["region"] = field(c, "الجهة", w - 70, mid + 30, 150, 14);
     out["directorate"] = field(c, "المديرية الإقليمية", w - 70, mid + 30, 186, 14);
     text(c, "وثائقي التربوية", 70, 170, T(18, true, {}, 'l'));
-    star8(c, mid, 330, 26, M_PI / 8);
-    c.setFill(tint(accent, 0.75));
+    // A rosette over the title: an eight-pointed star in two shades, a ring of small stars.
+    c.setFill(tint(accent, 0.86));
+    c.beginPath();
+    c.arc(mid, 320, 58, 0, 2 * M_PI);
     c.fill();
-    star8(c, mid, 330, 13, 0);
+    for (int k = 0; k < 16; k++) {
+      const double a = k * M_PI / 8;
+      star8(c, mid + std::cos(a) * 46, 320 + std::sin(a) * 46, 4, M_PI / 8);
+      c.setFill(tint(accent, 0.5));
+      c.fill();
+    }
+    star8(c, mid, 320, 34, M_PI / 8);
     c.setFill(accent);
     c.fill();
-    text(c, t == "daftar-tankiit-title" ? "دفتر التنقيط" : "دفتر النصوص", mid, 470, T(82, true, accent, 'c'));
-    text(c, "خاص بالتعليم العمومي والخصوصي", mid, 600, T(20, true, {}, 'c'));
+    star8(c, mid, 320, 22, 0);
+    c.setFill(tint(accent, 0.7));
+    c.fill();
+    star8(c, mid, 320, 10, M_PI / 8);
+    c.setFill(accent);
+    c.fill();
+    text(c, t == "daftar-tankiit-title" ? "دفتر التنقيط" : "دفتر النصوص", mid, 478, Title(96, accent));
+    // A flourish under the title.
+    for (double sd : {-1.0, 1.0}) {
+      c.setStroke(tint(accent, 0.35));
+      c.setLineWidth(2);
+      c.beginPath();
+      c.moveTo(mid + sd * 24, 530);
+      c.bezierCurveTo(mid + sd * 80, 520, mid + sd * 130, 542, mid + sd * 190, 530);
+      c.stroke();
+      c.beginPath();
+      c.arc(mid + sd * 194, 530, 3, 0, 2 * M_PI);
+      c.setFill(tint(accent, 0.35));
+      c.fill();
+    }
+    rosette(c, mid, 530, 11, accent);
+    // The subtitle on a soft band.
+    c.setFill(tint(accent, 0.9));
+    roundRect(c, mid - 190, 578, 380, 40, 20);
+    c.fill();
+    text(c, "خاص بالتعليم العمومي والخصوصي", mid, 605, T(19, true, deep(accent, 0.3), 'c'));
+    // A soft panel under the details.
+    c.setFill(tint(accent, 0.94));
+    roundRect(c, 58, 818, w - 116, 186, 18);
+    c.fill();
+    c.setStroke(tint(accent, 0.7));
+    c.setLineWidth(1);
+    roundRect(c, 58, 818, w - 116, 186, 18);
+    c.stroke();
     out["school"] = field(c, "المؤسسة", w - 70, mid + 20, 860);
     out["teacher"] = field(c, "الأستاذ(ة)", mid - 20, 70, 860);
     out["classes"] = field(c, "القسم", w - 70, mid + 20, 912);
@@ -454,7 +589,7 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
   } else if (const auto m = marksSpec(t)) {
     // A term's marks for one class: the details, then the table (handwritten).
     topStrip(c, w, accent);
-    heading(c, "ورقة التنقيط", "Relevé de notes", w, 62);
+    heading(c, "ورقة التنقيط", "Relevé de notes", w, 62, accent);
     const QString term = m->term == 1 ? "الدورة الأولى" : "الدورة الثانية";
     c.setFill(accent);
     roundRect(c, mid - 90, 94, 180, 30, 14);
@@ -469,7 +604,8 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
     table(c, B.cols, M, w - M, B.top, B.rowH, B.rows, accent, {B.headH, true, 0});
     text(c, "توقيع الأستاذ(ة):", w - M, h - 26, T(12.5, true));
   } else if (t == "daftar-profile") {
-    heading(c, "بطاقة المعلومات الشخصية للأستاذ(ة)", "Fiche de renseignements de l'enseignant(e)", w, 66);
+    topStrip(c, w, accent);
+    heading(c, "بطاقة المعلومات الشخصية للأستاذ(ة)", "Fiche de renseignements de l'enseignant(e)", w, 66, accent);
     c.setStroke(INK);
     c.setLineWidth(1.3);
     c.strokeRect(mid - 52, 110, 104, 124);
@@ -490,7 +626,8 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
       y += 10;
     }
   } else if (t == "daftar-profile-2") {
-    heading(c, "بطاقة المعلومات الشخصية للأستاذ(ة)", "Fiche de renseignements (suite)", w, 66);
+    topStrip(c, w, accent);
+    heading(c, "بطاقة المعلومات الشخصية للأستاذ(ة)", "Fiche de renseignements (suite)", w, 66, accent);
     sectionBand(c, "الشواهد الدراسية والمؤهلات المهنية", "Diplômes et qualifications", M, w - M, 112, accent);
     table(c, {{"الرقم الترتيبي", "N°", 0.12}, {"الشهادة", "Diplôme", 0.56}, {"تاريخها", "Date", 0.32}}, M, w - M, 158, 32, 9, accent, {44, true, 1});
     sectionBand(c, "الخدمات السابقة", "Services antérieurs", M, w - M, 528, accent);
@@ -500,7 +637,7 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
           M, w - M, 574, 32, 13, accent, {44, true, 1});
   } else if (t == "daftar-timetable") {
     topStrip(c, w, accent);
-    heading(c, "استعمال الزمن", "Emploi du temps", w, 86);
+    heading(c, "استعمال الزمن", "Emploi du temps", w, 86, accent);
     const TimetableBase L = timetableBase(w, h);
     c.setFill(accent);
     c.fillRect(L.m, L.top, w - 2 * L.m, L.headH);
@@ -522,13 +659,13 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
     signatures(c, w, h - 92, M);
   } else if (t == "daftar-holidays") {
     topStrip(c, w, accent);
-    heading(c, "لائحة العطل المدرسية", "Vacances scolaires", w, 86);
+    heading(c, "لائحة العطل المدرسية", "Vacances scolaires", w, 86, accent);
     const HolidaysBase Hb = holidaysBase(w, h);
     table(c, holidayCols(), M, w - M, Hb.top, Hb.rowH, Hb.rows, accent, {Hb.headH, false, 1});
     signatures(c, w, h - 92, M);
   } else if (t == "daftar-diagnostic") {
     topStrip(c, w, accent);
-    heading(c, "تقرير التقويم التشخيصي", "Rapport de l'évaluation diagnostique", w, 86);
+    heading(c, "تقرير التقويم التشخيصي", "Rapport de l'évaluation diagnostique", w, 86, accent);
     out["region"] = field(c, "الأكاديمية", w - M, mid + 20, 160, 13);
     out["directorate"] = field(c, "المديرية الإقليمية", w - M, mid + 20, 192, 13);
     out["school"] = field(c, "المؤسسة", w - M, mid + 20, 224, 13);
@@ -540,7 +677,7 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
     signatures(c, w, h - 80, M);
   } else if (t == "daftar-students") {
     topStrip(c, w, accent);
-    heading(c, "لائحة أسماء المتعلمين والمتعلمات", "Liste des élèves", w, 86);
+    heading(c, "لائحة أسماء المتعلمين والمتعلمات", "Liste des élèves", w, 86, accent);
     const StudentsBase S = studentsBase(w, h);
     for (size_t k = 0; k < S.rights.size(); ++k) {
       const double right = S.rights[k];
@@ -562,22 +699,33 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
   } else if (t == "daftar-memos") {
     topStrip(c, w, accent);
     const std::vector<Col> cols = {{"الرقم الترتيبي", "N°", 0.12}, {"رقم المذكرة", "Réf.", 0.13}, {"تاريخها", "Date", 0.17}, {"مصدرها", "Source", 0.19}, {"موضوعها", "Objet", 0.39}};
-    heading(c, "المذكرات الوزارية", "Notes ministérielles", w, 78);
+    heading(c, "المذكرات الوزارية", "Notes ministérielles", w, 78, accent);
     table(c, cols, M, w - M, 112, 40, 9, accent, {48, false, 1});
-    heading(c, "المذكرات الأكاديمية والإقليمية", "Notes académiques et provinciales", w, 586);
+    heading(c, "المذكرات الأكاديمية والإقليمية", "Notes académiques et provinciales", w, 586, accent);
     table(c, cols, M, w - M, 620, 40, 9, accent, {48, false, 10});
   } else if (t == "daftar-absence") {
     topStrip(c, w, accent);
-    heading(c, "غياب الأستاذ(ة): الرخص الطبية والشخصية", "Absences : congés de maladie et personnels", w, 86);
+    heading(c, "غياب الأستاذ(ة): الرخص الطبية والشخصية", "Absences : congés de maladie et personnels", w, 86, accent);
     table(c, {{"الرقم الترتيبي", "N°", 0.1}, {"نوع الغياب", "Absence", 0.14}, {"نوع الرخصة", "Congé", 0.22}, {"المدة", "Durée", 0.18}, {"من ......... إلى", "Du … au", 0.36}}, M, w - M, 140, 46, 11, accent,
           {48, false, 1});
-    text(c, "ملاحظات", mid, 760, T(24, true, {}, 'c'));
+    heading(c, "ملاحظات", "Remarques", w, 752, accent);
     for (double y = 796; y < h - 50; y += 24) line(c, M, y, w - M, y, "rgba(40,40,60,0.3)", 0.8);
   } else if (isLessonTemplate(t)) {
     const LessonBase L = lessonBase(w, h);
-    // Coloured frame around the page, like the printed books' edges.
+    // Coloured frame around the page, like the printed books' edges, with small stars on it.
     c.setFill(accent);
     c.fillRect(0, 0, w, h);
+    c.setFill(tint(accent, 0.28));
+    for (double x = 10; x < w; x += 20)
+      for (double y : {10.0, h - 10}) {
+        star8(c, x, y, 3.4, M_PI / 8);
+        c.fill();
+      }
+    for (double y = 30; y < h - 20; y += 20)
+      for (double x : {10.0, w - 10}) {
+        star8(c, x, y, 3.4, M_PI / 8);
+        c.fill();
+      }
     c.setFill("#ffffff");
     roundRect(c, L.ix0, L.iy0, L.ix1 - L.ix0, L.iy1 - L.iy0, 10);
     c.fill();
@@ -600,7 +748,11 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
     c.stroke();
     // Header band and columns.
     c.setFill(accent);
-    c.fillRect(L.x0, L.headTop, L.x1 - L.x0, L.headH);
+    roundRect(c, L.x0, L.headTop, L.x1 - L.x0, L.headH + 8, 8);
+    c.fill();
+    c.fillRect(L.x0, L.headTop + L.headH - 4, L.x1 - L.x0, 4);
+    c.setFill(tint(accent, 0.55));
+    c.fillRect(L.x0, L.headTop + L.headH - 3, L.x1 - L.x0, 3);
     for (const LessonCol& col : L.cols) {
       const double cx = (col.x0 + col.x1) / 2;
       const bool big = col.key == "activities";
