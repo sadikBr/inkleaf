@@ -5,6 +5,12 @@ Updates → What's new) and on its GitHub release. Keep them short, one line
 per change, written for the people using Inkleaf. A release needs its
 section here before it can be published (`scripts/check-version.py`).
 
+## 0.22.16
+
+- New covers for the daftars: Hassan Tower, Koutoubia and Arch & lanterns, in the style of the printed Moroccan daftars (the school's header, the title, the subject on a ribbon, «وَقُل رَّبِّ زِدْنِي عِلْمًا» in calligraphy, the teacher's name and the school year), and Golden night. The setup's previews now show your details as they will be on the cover.
+- A font of your own for each daftar: what the daftar writes (the school, names, lessons…) and your text boxes use it.
+- The daftar tankiit's pages (its mark sheets and title page) are in the Teacher tab of the paper picker.
+
 ## 0.22.15
 
 - Fixed writing in the zoom box with a pen: the strokes no longer run out of the box into a long line across the page.
