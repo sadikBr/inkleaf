@@ -118,7 +118,9 @@ QVariantMap insertOutline(ed::EditorCore& core, const Meta& meta, const QStringL
   }
   if (!row) row = nextFreeRow(ink, w, h, int(lines.size()));
   if (!row) return {{"error", "No room left for this outline on the page. Start a new lesson for a new page."}};
-  addToActive(core, outlineElements(lines, *row, w, h));
+  std::vector<ed::El> outline = outlineElements(lines, *row, w, h);
+  useFont(outline, meta);
+  addToActive(core, std::move(outline));
   return {{"goTo", core.active}, {"y", L.bodyTop + *row * L.step}};
 }
 

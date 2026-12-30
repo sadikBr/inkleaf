@@ -17,6 +17,8 @@
 #include "editor/Geometry.h"
 
 #include "daftar/DaftarEditor.h"
+#include "daftar/Daftar.h"
+#include "draw/DaftarPapers.h"
 
 #include <QBuffer>
 #include <QClipboard>
@@ -1410,8 +1412,15 @@ void InkCanvas::togglePageFavourite(int index) {
   reloadPages();
 }
 
-void InkCanvas::setPaper(int index, const QString& tmpl, const QString& color, bool allPages) {
+void InkCanvas::setPaper(int index, const QString& wanted, const QString& color, bool allPages) {
   flush();
+  // A mark sheet in a daftar tankiit takes the daftar's columns (the picker shows one).
+  QString tmpl = wanted;
+  if (const int term = draw::marksTerm(wanted)) {
+    QString err;
+    const auto meta = daftar::parseDaftar(InkleafCore::instance()->callJson("notebook", {{"id", m_notebookId}}, &err).toObject()["meta"]);
+    if (meta && meta->isTankiit()) tmpl = draw::marksTemplate(term, meta->tests, meta->activities, meta->average);
+  }
   QJsonArray before, after;
   for (int i = 0; i < int(m_pages.size()); ++i) {
     if (!allPages && i != index) continue;

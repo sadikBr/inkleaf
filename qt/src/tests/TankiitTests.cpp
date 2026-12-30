@@ -118,3 +118,29 @@ TEST("tankiit", "every mark sheet's columns fit the page") {
   CHECK_EQ(draw::marksTerm("daftar-marks-s2-3am"), 2);
   CHECK_EQ(draw::marksTerm("daftar"), 0);
 }
+
+TEST("tankiit", "the daftar's font: what it writes is in it, and a new font rewrites the names") {
+  desk::Desk d;
+  CHECK(d.ok);
+  DaftarApi api;
+  QVariantMap v = values("1BAC1");
+  v["font"] = "school";
+  const QString id = api.create(v, QString()).value("id").toString();
+  CHECK(!id.isEmpty());
+  if (id.isEmpty()) return;
+  const auto meta = parseDaftar(store::notebook(id)["meta"]);
+  CHECK(meta && meta->font == "school");
+  fillStudents(store::notebook(id), *meta, "1BAC1", parseStudents("Alaoui Sara"));
+  const QString sheet = store::pages(id)[2].toObject()["id"].toString();
+  auto fonts = [&] {
+    QSet<QString> out;
+    for (const ed::El& e : store::elements(sheet))
+      if (e.isTextish()) out.insert(e.font.value_or(QString()));
+    return out;
+  };
+  CHECK_EQ(fonts(), QSet<QString>({"school"}));
+  v["font"] = "neat";
+  api.update(id, v);
+  CHECK_EQ(fonts(), QSet<QString>({"neat"}));
+  CHECK_EQ(parseDaftar(store::notebook(id)["meta"])->font, QString("neat"));
+}

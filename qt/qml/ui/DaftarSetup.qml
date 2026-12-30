@@ -7,6 +7,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import Inkleaf
+import "../editor/Fonts.js" as Fonts
 
 Popup {
     id: root
@@ -22,6 +23,8 @@ Popup {
     property int tests: 3
     property bool activities: true
     property bool average: true
+    /// The font of what the daftar writes, and of its text boxes (a Fonts.js preset).
+    property string writeFont: "sans"
     property int step: 0
     property var v: ({})
     /// [{ name, orig }]: `orig` is the name the class had when the dialog opened ("" for a new one).
@@ -71,6 +74,7 @@ Popup {
         tests = Math.max(1, Math.min(4, Number(values.tests) || 3))
         activities = values.activities !== false
         average = values.average !== false
+        writeFont = values.font || "sans"
         classes = DaftarApi.parseClasses(values.classes || "").map(n => ({ name: n, orig: fresh ? "" : n }))
         lessons = parse(values.timetable)
         holidays = parse(values.holidays)
@@ -170,7 +174,7 @@ Popup {
         const renames = {}
         for (const c of classes) if (c.orig && c.orig !== c.name) renames[c.orig] = c.name
         return Object.assign({}, v, { classes: names.join(", "), timetable: JSON.stringify(lessons), holidays: JSON.stringify(holidays.filter(h => h.name || h.from)), cover: cover, design: design, renames: JSON.stringify(renames), classColors: JSON.stringify(chosen),
-                                     variant: variant, tests: tests, activities: activities, average: average })
+                                     variant: variant, tests: tests, activities: activities, average: average, font: writeFont })
     }
     function next() {
         error = ""
@@ -340,6 +344,34 @@ Popup {
                     Field { key: "directorate"; value: root.v.directorate || ""; onEdited: (k, t) => root.setField(k, t); ar: "المديرية الإقليمية"; fr: "Directorate" }
                     Field { key: "payroll"; value: root.v.payroll || ""; onEdited: (k, t) => root.setField(k, t); ar: "رقم التأجير"; fr: "Payroll number (optional)" }
                     Field { visible: root.isNew; key: "title"; value: root.v.title || ""; onEdited: (k, t) => root.setField(k, t); ar: "اسم الدفتر"; fr: "Title in the library" }
+                    // The font of what the daftar writes in (and of its text boxes).
+                    ColumnLayout {
+                        Layout.columnSpan: schoolCol.columns
+                        Layout.fillWidth: true
+                        spacing: 8
+                        Both { ar: "خط الكتابة"; fr: "The font of what the daftar writes (the school, names, lessons…) and of your text boxes" }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Repeater {
+                                model: Fonts.presets
+                                delegate: AbstractButton {
+                                    id: fb
+                                    required property var modelData
+                                    readonly property bool on: root.writeFont === modelData.id
+                                    width: 128; height: 64
+                                    hoverEnabled: true
+                                    onClicked: root.writeFont = modelData.id
+                                    background: Square { color: fb.on ? Theme.accentSoft : fb.hovered ? Theme.surface2 : Theme.surface; border.width: fb.on ? 1.5 : 1; border.color: fb.on ? Theme.accent : Theme.border }
+                                    contentItem: ColumnLayout {
+                                        spacing: 0
+                                        Label { Layout.alignment: Qt.AlignHCenter; text: "فاطمة الزهراء"; font.family: fb.modelData.arabic; font.pixelSize: 17; color: Theme.text }
+                                        Label { Layout.alignment: Qt.AlignHCenter; text: fb.modelData.label; font.family: fb.modelData.face; font.pixelSize: 12; color: Theme.muted }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

@@ -92,6 +92,8 @@ QJsonObject Meta::toJson() const {
                 {"timetable", tt},        {"holidays", hs}};
   for (auto it = own.begin(); it != own.end(); ++it) o[it.key()] = it.value();
   if (!classColors.isEmpty()) o["classColors"] = classColors;
+  if (font != QStringLiteral("sans")) o["font"] = font;
+  else o.remove("font");
   if (isTankiit()) {
     o["variant"] = variant;
     o["marks"] = QJsonObject{{"tests", tests}, {"activities", activities}, {"average", average}};
@@ -122,11 +124,13 @@ Meta Meta::fromJson(const QJsonObject& o) {
   for (const QJsonValue& v : o["holidays"].toArray()) m.holidays.push_back(Holiday::fromJson(v.toObject()));
   m.classColors = o["classColors"].toObject();
   m.variant = o["variant"].toString();
+  m.font = o["font"].toString("sans");
+  if (m.font.isEmpty()) m.font = "sans";
   const QJsonObject marks = o["marks"].toObject();
   m.tests = std::clamp(marks["tests"].toInt(3), 1, 4);
   m.activities = marks["activities"].toBool(true);
   m.average = marks["average"].toBool(true);
-  static const QStringList known{"kind", "year", "region", "directorate", "school", "teacher", "payroll", "subject", "classes", "timetable", "holidays", "classColors", "variant", "marks"};
+  static const QStringList known{"kind", "year", "region", "directorate", "school", "teacher", "payroll", "subject", "classes", "timetable", "holidays", "classColors", "variant", "marks", "font"};
   for (auto it = o.begin(); it != o.end(); ++it)
     if (!known.contains(it.key())) m.extra[it.key()] = it.value();
   return m;
@@ -171,7 +175,15 @@ std::vector<ed::El> pageElements(const QString& tmpl, const Meta& meta, const QS
     for (ed::El& e : timetableElements(meta, w, h)) out.push_back(std::move(e));
   if (tmpl == "daftar-holidays")
     for (ed::El& e : holidayElements(meta, w, h, int(out.size()))) out.push_back(std::move(e));
+  useFont(out, meta);
   return out;
+}
+
+void useFont(std::vector<ed::El>& els, const Meta& meta) {
+  // (The default font: each as it was made, some with no font of their own.)
+  if (meta.font == QStringLiteral("sans")) return;
+  for (ed::El& e : els)
+    if (e.isTextish()) e.font = meta.font;
 }
 
 std::vector<ed::El> timetableElements(const Meta& meta, double w, double h) {
@@ -231,6 +243,7 @@ std::vector<ed::El> coverElements(const Meta& meta, double w, double h) {
     value.align = "center";
     out.push_back(value);
   }
+  useFont(out, meta);
   return out;
 }
 
@@ -282,6 +295,7 @@ std::vector<ed::El> lessonEntry(const Meta& meta, const QString& cls, int row, d
   };
   std::vector<ed::El> out = {cell("date", frDate(now.date())), cell("class", cls)};
   if (lesson) out.push_back(cell("time", lesson->start + "-" + lesson->end));
+  useFont(out, meta);
   return out;
 }
 
@@ -569,7 +583,11 @@ QJsonObject addLessonOn(const QString& notebookId, const QString& cls, const QDa
   }
   const double w = page["width"].toDouble(), h = page["height"].toDouble();
   std::vector<ed::El> add = lessonEntry(*meta, cls, *row, w, h, QDateTime(date, QTime(8, 0)), {});
-  for (ed::El& e : outlineElements(lines, *row, w, h)) add.push_back(std::move(e));
+  {
+    std::vector<ed::El> written = outlineElements(lines, *row, w, h);
+    useFont(written, *meta);
+    for (ed::El& e : written) add.push_back(std::move(e));
+  }
   double z = 0;
   for (const ed::El& e : els) z = std::max(z, e.z);
   QJsonArray ids;
@@ -662,6 +680,8 @@ void updateDaftar(const QJsonObject& nb, const Meta& before, const Meta& meta) {
       // Timetable notes made before they were marked.
       if (tmpl == "daftar-timetable" && e.kind == ed::Kind::Sticky && oldNote.contains(e.text)) continue;
       if (isCover && e.kind == ed::Kind::Text && e.role == QStringLiteral("cover-date") && !meta.year.isEmpty()) e.text = meta.year;
+      // A changed font: the names and lesson entries the daftar wrote take it too.
+      if (before.font != meta.font && e.isTextish() && (e.role == QStringLiteral("daftar-student") || e.role == QStringLiteral("daftar-session"))) e.font = meta.font;
       keep.push_back(std::move(e));
     }
     std::vector<ed::El> fresh = isCover ? coverElements(meta, p["width"].toDouble(), p["height"].toDouble()) : pageElements(tmpl, meta, p["section"].toString(), p["width"].toDouble(), p["height"].toDouble());
@@ -722,7 +742,9 @@ void fillMarkSheets(const QJsonObject& nb, const Meta& meta, const QString& cls,
       std::vector<ed::El> els;
       for (ed::El& e : store::elements(p["id"].toString()))
         if (!(e.kind == ed::Kind::Text && e.role == QStringLiteral("daftar-student"))) els.push_back(std::move(e));
-      for (ed::El& e : markStudentElements(students, int(k) * draw::MARKS_ROWS, p["width"].toDouble(), p["height"].toDouble(), p["template"].toString())) els.push_back(std::move(e));
+      std::vector<ed::El> names = markStudentElements(students, int(k) * draw::MARKS_ROWS, p["width"].toDouble(), p["height"].toDouble(), p["template"].toString());
+      useFont(names, meta);
+      for (ed::El& e : names) els.push_back(std::move(e));
       store::saveElements(p["id"].toString(), els);
     }
   }
@@ -757,7 +779,9 @@ void fillStudents(const QJsonObject& nb, const Meta& meta, const QString& cls, c
     std::vector<ed::El> els;
     for (ed::El& e : store::elements(p["id"].toString()))
       if (!(e.kind == ed::Kind::Text && e.role == QStringLiteral("daftar-student"))) els.push_back(std::move(e));
-    for (ed::El& e : studentElements(students, int(k) * STUDENTS_PER_PAGE, p["width"].toDouble(), p["height"].toDouble())) els.push_back(std::move(e));
+    std::vector<ed::El> names = studentElements(students, int(k) * STUDENTS_PER_PAGE, p["width"].toDouble(), p["height"].toDouble());
+    useFont(names, meta);
+    for (ed::El& e : names) els.push_back(std::move(e));
     store::saveElements(p["id"].toString(), els);
   }
 }

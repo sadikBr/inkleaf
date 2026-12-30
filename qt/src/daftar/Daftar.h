@@ -45,6 +45,9 @@ struct Meta {
   int tests = 3;
   bool activities = true, average = true;
   bool isTankiit() const { return variant == QStringLiteral("tankiit"); }
+  /// The font of what the daftar writes (and of its text boxes): a font preset
+  /// id (draw/Fonts), "sans" (Clean) unless the teacher chose another.
+  QString font = QStringLiteral("sans");
   /// The notebook's other settings (its contents, cards…), kept as they are.
   QJsonObject extra;
   QString colorOf(const QString& cls) const;
@@ -70,6 +73,8 @@ QString schoolYear(const QDate& d = today());
 QString isoDate(const QDate& d);
 
 // --- filling pages in
+/// What the daftar writes (`els`) in its chosen font.
+void useFont(std::vector<ed::El>& els, const Meta& meta);
 /// Text boxes for a page's filled-in values (school, class, year…), with the timetable's notes and the holiday list on theirs.
 std::vector<ed::El> pageElements(const QString& tmpl, const Meta& meta, const QString& cls, double w, double h);
 /// A sticky note per lesson on the timetable page, coloured by class.

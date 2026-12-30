@@ -811,7 +811,8 @@ Rectangle {
                     shapeKind: prefs.store.shapeKind
                     eraserMode: prefs.store.eraserMode
                     laserMode: prefs.store.laserMode
-                    textFont: prefs.store.textFont
+                    // (A daftar's text boxes start in its own font.)
+                    textFont: root.daftar && root.daftar.font ? root.daftar.font : prefs.store.textFont
                     smoothing: AppSettings.streamline
                     wheelSpeed: AppSettings.store.wheelSpeed
                     touchpadSpeed: AppSettings.store.touchpadSpeed

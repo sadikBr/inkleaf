@@ -51,6 +51,10 @@ const std::vector<PaperTemplate>& paperTemplates() {
       {"daftar-title", "Daftar title page", "teacher", true, false},
       {"daftar-profile", "Teacher's card", "teacher", true, false},
       {"daftar-profile-2", "Teacher's card (2)", "teacher", true, false},
+      // The daftar tankiit's (its mark sheets take the daftar's own columns: InkCanvas::setPaper).
+      {"daftar-marks-s1-3am", "Mark sheet (1st term)", "teacher", true, false},
+      {"daftar-marks-s2-3am", "Mark sheet (2nd term)", "teacher", true, false},
+      {"daftar-tankiit-title", "Tankiit title page", "teacher", true, false},
   };
   return t;
 }

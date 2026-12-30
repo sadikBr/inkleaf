@@ -269,7 +269,7 @@ Item {
                 property bool tipDismissed: false
                 onPressedChanged: if (pressed) tipDismissed = true
                 onHoveredChanged: if (!hovered) tipDismissed = false
-                onClicked: menu.show(fontChip, Fonts.presets.map(f => ({ label: f.label, font: f.face, fontSize: 18, checked: f.id === fontChip.current, action: () => { root.canvas.editFormat({ font: f.id }); root.prefs.store.textFont = f.id } })), 220)
+                onClicked: menu.show(fontChip, Fonts.presets.map(f => ({ label: f.label, font: f.face, fontSize: 18, checked: f.id === fontChip.current, action: () => { root.canvas.editFormat({ font: f.id }); root.prefs.store.textFont = f.id; root.canvas.textFont = f.id } })), 220)
                 background: Rectangle { antialiasing: true; radius: Theme.radius; color: Theme.surface; border.color: fontChip.hovered ? Theme.accent : Theme.border }
                 contentItem: Item {
                     RowLayout {
