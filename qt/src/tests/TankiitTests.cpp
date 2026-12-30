@@ -4,6 +4,7 @@
 #include "../daftar/Daftar.h"
 #include "../daftar/DaftarApi.h"
 #include "../daftar/Store.h"
+#include "../draw/DaftarCovers.h"
 #include "../draw/DaftarPapers.h"
 #include "CanvasDesk.h"
 #include "SelfTest.h"
@@ -143,4 +144,58 @@ TEST("tankiit", "the daftar's font: what it writes is in it, and a new font rewr
   api.update(id, v);
   CHECK_EQ(fonts(), QSet<QString>({"neat"}));
   CHECK_EQ(parseDaftar(store::notebook(id)["meta"])->font, QString("neat"));
+}
+
+TEST("daftar covers", "a printed-daftar cover: the title in the cover's colour, the details where its design puts them") {
+  desk::Desk d;
+  CHECK(d.ok);
+  DaftarApi api;
+  QVariantMap v = values("1APIC");
+  v.remove("variant");
+  v["design"] = "koutoubia";
+  v["subject"] = "التربية الإسلامية";
+  v["cover"] = "#8a1c2c";
+  const QString id = api.create(v, QString()).value("id").toString();
+  CHECK(!id.isEmpty());
+  if (id.isEmpty()) return;
+  const QJsonObject cover = store::pages(id)[0].toObject();
+  CHECK_EQ(cover["template"].toString(), QString("cover-koutoubia"));
+  auto texts = [&] {
+    QHash<QString, ed::El> out;
+    for (const ed::El& e : store::elements(cover["id"].toString())) out.insert(e.text, e);
+    return out;
+  };
+  QHash<QString, ed::El> t = texts();
+  // The subject on the ribbon (with «مادة»), the teacher in the label, the year in the band.
+  CHECK(t.contains("مادة التربية الإسلامية"));
+  CHECK(t.contains("فاطمة الزهراء"));
+  CHECK(t.contains("الموسم الدراسي"));
+  CHECK(t.contains("2026-2027") && t.value("2026-2027").role == QStringLiteral("cover-date"));
+  CHECK(t.contains("دفتر النصوص") && t.value("دفتر النصوص").color != QStringLiteral("#1f2937"));
+  CHECK(t.value("مادة التربية الإسلامية").y > 280 && t.value("مادة التربية الإسلامية").y < 340);
+  // Changed later: the details follow, nothing doubled.
+  v["teacher"] = "مريم";
+  api.update(id, v);
+  t = texts();
+  CHECK(t.contains("مريم") && !t.contains("فاطمة الزهراء"));
+  int ribbons = 0;
+  for (const ed::El& e : store::elements(cover["id"].toString())) ribbons += e.text == QStringLiteral("مادة التربية الإسلامية");
+  CHECK_EQ(ribbons, 1);
+}
+
+TEST("daftar covers", "Golden night: the details in its cartouche") {
+  desk::Desk d;
+  DaftarApi api;
+  QVariantMap v = values("TC3");
+  v["design"] = "nuit";
+  const QString id = api.create(v, QString()).value("id").toString();
+  if (id.isEmpty()) return;
+  const QJsonObject cover = store::pages(id)[0].toObject();
+  CHECK_EQ(cover["template"].toString(), QString("cover-nuit"));
+  const draw::Box p = draw::nightPanel(cover["width"].toDouble(), cover["height"].toDouble());
+  for (const ed::El& e : store::elements(cover["id"].toString())) {
+    if (!e.isTextish()) continue;
+    CHECK(e.x >= p.x && e.x + e.w <= p.x + p.w + 1);
+    CHECK(e.y >= p.y && e.y <= p.y + p.h);
+  }
 }

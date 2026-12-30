@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "../Canvas.h"
+#include "DaftarCovers.h"
 #include "Fonts.h"
 
 namespace draw {
@@ -1210,14 +1211,16 @@ const std::vector<CoverDesign>& coverDesigns() {
 bool isCoverTemplate(const QString& t) { return t == "cover" || t.startsWith("cover-"); }
 
 QString coverDesignOf(const QString& t) {
-  for (const CoverDesign& d : coverDesigns())
-    if (d.tmpl == t) return d.id;
+  for (const auto* list : {&coverDesigns(), &daftarCoverDesigns()})
+    for (const CoverDesign& d : *list)
+      if (d.tmpl == t) return d.id;
   return "classic";
 }
 
 QString coverTemplate(const QString& design) {
-  for (const CoverDesign& d : coverDesigns())
-    if (d.id == design) return d.tmpl;
+  for (const auto* list : {&coverDesigns(), &daftarCoverDesigns()})
+    for (const CoverDesign& d : *list)
+      if (d.id == design) return d.tmpl;
   return "cover";
 }
 
@@ -1231,7 +1234,18 @@ QString shade(const QString& color, double amount) {
   return QString("rgb(%1, %2, %3)").arg(ch(1)).arg(ch(2)).arg(ch(3));
 }
 
-CoverText coverText(const QString& design, double w, double h) {
+CoverText coverText(const QString& design, double w, double h, const QString& color) {
+  if (isPosterCover(design)) {
+    // The big title over the subject's ribbon, in the cover's colour; the year in the band.
+    const double sx = w / 794, sy = h / 1123;
+    const PosterLayout L = posterLayout(design);
+    const QString title = color.isEmpty() ? QStringLiteral("#3b2a1a") : shade(color, -0.15);
+    return {{60 * sx, (L.titleY - 70) * sy, 674 * sx, 124 * sy}, {241 * sx, h - 48 * sy, 150 * sx, 0}, "center", title, "#fffaf0", "book", 92, 22, "sans", true};
+  }
+  if (design == "nuit") {
+    const Box p = nightPanel(w, h);
+    return {{p.x + 40, p.y + 46, p.w - 80, std::min(110.0, p.h * 0.2)}, {p.x + 30, p.y + p.h - 64, p.w - 60, 0}, "center", "#1f2937", "#6b7280", "book", 46, 16, "sans"};
+  }
   const QString darkTitle = "#1f2937", darkDate = "#6b7280";
   const QString lightTitle = "#ffffff", lightDate = "rgba(255, 255, 255, 0.78)";
   const double m = std::max(48.0, w * 0.08);
@@ -1313,7 +1327,8 @@ void drawCoverDesign(Canvas& c, const QString& tmpl, double w, double h, const Q
   c.fillRect(0, 0, w, h);
   c.save();
   const QString d = coverDesignOf(tmpl);
-  if (d == "classic") drawClassic(c, w, h, color);
+  if (drawDaftarCover(c, d, w, h, color)) {
+  } else if (d == "classic") drawClassic(c, w, h, color);
   else if (d == "minimal") drawMinimal(c, w, h);
   else if (d == "geometric") drawGeometric(c, w, h, color);
   else if (d == "waves") drawWaves(c, w, h, color);

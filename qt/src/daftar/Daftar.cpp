@@ -10,6 +10,9 @@
 
 #include "../Core.h"
 #include "../draw/Covers.h"
+#include "../draw/DaftarCovers.h"
+#include "../draw/Elements.h"
+#include "../draw/Fonts.h"
 #include "../draw/DaftarPapers.h"
 #include "Store.h"
 
@@ -214,8 +217,62 @@ std::vector<ed::El> timetableElements(const Meta& meta, double w, double h) {
   return out;
 }
 
-std::vector<ed::El> coverElements(const Meta& meta, double w, double h) {
-  const draw::Box p = draw::zelligePanel(w, h);
+namespace {
+
+/// The details on a printed-daftar cover: the school's header, the subject
+/// on the ribbon and the classes, the teacher in the label, the year's label.
+std::vector<ed::El> posterElements(const Meta& meta, double w, double h, const QString& design, const QString& color) {
+  const double sx = w / 794, sy = h / 1123;
+  const draw::PosterLayout L = draw::posterLayout(design);
+  std::vector<ed::El> out;
+  double z = 10;
+  auto put = [&](double x, double y, double bw, const QString& t, double size, const QString& col, const QString& align, const QString& font = QStringLiteral("sans")) {
+    ed::El e = text(x * sx, y * sy, bw * sx, t, size, col);
+    e.z = z++;
+    e.role = "daftar-field";
+    e.font = font;
+    e.bold = true;
+    e.align = align;
+    out.push_back(std::move(e));
+  };
+  // (The largest size up to `size` that fits on one line `bw` wide.)
+  auto fit = [](const QString& t, const QString& font, double size, double bw) {
+    while (size > 10 && draw::measureText(t, font, size) * 1.04 > bw) size -= 1;
+    return size;
+  };
+  // The header, at the top right ("left": a line's start, the right in Arabic).
+  const QString ink = QStringLiteral("#3b3226");
+  double y = 51;
+  for (const QString& line : {meta.region, meta.directorate, meta.school}) {
+    if (line.trimmed().isEmpty()) continue;
+    const bool school = &line == &meta.school;
+    put(318, y, 420, line, 13, school ? draw::shade(color, -0.3) : ink, draw::isRtl(line) ? "left" : "right");
+    y += 22;
+  }
+  if (!meta.subject.trimmed().isEmpty()) {
+    const QString subject = draw::isRtl(meta.subject) && !meta.subject.trimmed().startsWith(QStringLiteral("مادة")) ? QStringLiteral("مادة ") + meta.subject.trimmed() : meta.subject.trimmed();
+    put(187, L.ribbonY - 7, 420, subject, fit(subject, "book", 30, 400), "#fffaf0", "center", "book");
+  }
+  if (!meta.classes.isEmpty()) put(97, L.ribbonY + 42, 600, meta.classes.join(QStringLiteral("  ·  ")), 17, "#4a3f30", "center");
+  const draw::Box& b = L.label;
+  put(b.x + 20, b.y + 16, b.w - 50, QStringLiteral("الأستاذ(ة)"), 16, draw::shade(color, -0.25), "left");
+  if (!meta.teacher.trimmed().isEmpty()) put(b.x + 12, b.y + 44, b.w - 40, meta.teacher, fit(meta.teacher, "sans", 22, b.w - 44), "#2a2419", "center");
+  put(401, 1123 - 48, 260, QStringLiteral("الموسم الدراسي"), 22, "#fffaf0", "right");
+  return out;
+}
+
+}  // namespace
+
+std::vector<ed::El> coverElements(const Meta& meta, double w, double h, const QString& tmpl, const QString& color) {
+  const QString design = draw::coverDesignOf(tmpl);
+  if (draw::isPosterCover(design)) {
+    std::vector<ed::El> out = posterElements(meta, w, h, design, color);
+    useFont(out, meta);
+    return out;
+  }
+  // Golden night's cartouche, or the panel in the middle of the others.
+  const bool night = design == QStringLiteral("nuit");
+  const draw::Box p = night ? draw::nightPanel(w, h) : draw::zelligePanel(w, h);
   struct Row {
     QString ar, value;
   };
@@ -224,8 +281,8 @@ std::vector<ed::El> coverElements(const Meta& meta, double w, double h) {
     if (!r.value.isEmpty()) rows.push_back(r);
   const double x = p.x + 44;
   const double rw = p.w - 88;
-  const double top = p.y + std::max(250.0, p.h * 0.36);
-  const double step = std::min(78.0, (p.y + p.h - 100 - top) / std::max(1, int(rows.size())));
+  const double top = night ? p.y + 176 : p.y + std::max(250.0, p.h * 0.36);
+  const double step = std::min(78.0, (p.y + p.h - (night ? 84 : 100) - top) / std::max(1, int(rows.size())));
   std::vector<ed::El> out;
   double z = 10;
   for (size_t i = 0; i < rows.size(); ++i) {
@@ -234,6 +291,7 @@ std::vector<ed::El> coverElements(const Meta& meta, double w, double h) {
     label.z = z++;
     label.role = "daftar-field";
     label.font = "sans";
+    if (night) label.align = "center";
     out.push_back(label);
     ed::El value = text(x, y + 22, rw, rows[i].value, 19, "#1f2937");
     value.z = z++;
@@ -615,7 +673,7 @@ QJsonObject createDaftar(const QString& title, const QString& folderId, const QS
   const QJsonArray pages = store::pages(id);
   const QJsonObject cover = pages.at(0).toObject(), titlePage = pages.at(1).toObject();
   // The designs with a panel for the daftar's details (arabesque: of earlier daftars).
-  static const QStringList panelled = {"zellige", "berber", "tajlid", "andalus", "banded", "arabesque"};
+  static const QStringList panelled = {"nuit", "hassan", "koutoubia", "qandil", "zellige", "berber", "tajlid", "andalus", "banded", "arabesque"};
   const QString tmpl = "cover-" + (panelled.contains(design) ? design : QStringLiteral("zellige"));
   store::setPageTemplate(cover["id"].toString(), tmpl, coverColor);
   store::saveElements(titlePage["id"].toString(), pageElements("daftar-title", meta, QString(), titlePage["width"].toDouble(), titlePage["height"].toDouble()));
@@ -637,7 +695,7 @@ QJsonObject createTankiit(const QString& title, const QString& folderId, const Q
   const QString id = nb["id"].toString();
   const QJsonArray pages = store::pages(id);
   const QJsonObject cover = pages.at(0).toObject(), titlePage = pages.at(1).toObject();
-  static const QStringList panelled = {"zellige", "berber", "tajlid", "andalus", "banded"};
+  static const QStringList panelled = {"nuit", "hassan", "koutoubia", "qandil", "zellige", "berber", "tajlid", "andalus", "banded"};
   store::setPageTemplate(cover["id"].toString(), "cover-" + (panelled.contains(design) ? design : QStringLiteral("zellige")), coverColor);
   store::saveElements(titlePage["id"].toString(), pageElements("daftar-tankiit-title", meta, QString(), titlePage["width"].toDouble(), titlePage["height"].toDouble()));
   int at = 2;
@@ -655,7 +713,7 @@ void finishDaftarCover(const QJsonObject& nb, const Meta& meta) {
   std::vector<ed::El> els = store::elements(cover["id"].toString());
   for (ed::El& e : els)
     if (e.kind == ed::Kind::Text && e.role == QStringLiteral("cover-date") && !meta.year.isEmpty()) e.text = meta.year;
-  for (ed::El& e : coverElements(meta, cover["width"].toDouble(), cover["height"].toDouble())) els.push_back(std::move(e));
+  for (ed::El& e : coverElements(meta, cover["width"].toDouble(), cover["height"].toDouble(), cover["template"].toString(), cover["paperColor"].toString())) els.push_back(std::move(e));
   store::saveElements(cover["id"].toString(), els);
 }
 
@@ -684,7 +742,7 @@ void updateDaftar(const QJsonObject& nb, const Meta& before, const Meta& meta) {
       if (before.font != meta.font && e.isTextish() && (e.role == QStringLiteral("daftar-student") || e.role == QStringLiteral("daftar-session"))) e.font = meta.font;
       keep.push_back(std::move(e));
     }
-    std::vector<ed::El> fresh = isCover ? coverElements(meta, p["width"].toDouble(), p["height"].toDouble()) : pageElements(tmpl, meta, p["section"].toString(), p["width"].toDouble(), p["height"].toDouble());
+    std::vector<ed::El> fresh = isCover ? coverElements(meta, p["width"].toDouble(), p["height"].toDouble(), tmpl, p["paperColor"].toString()) : pageElements(tmpl, meta, p["section"].toString(), p["width"].toDouble(), p["height"].toDouble());
     double minZ = 0;
     for (const ed::El& e : keep) minZ = std::min(minZ, e.z);
     const double z0 = minZ - double(fresh.size()) - 1;

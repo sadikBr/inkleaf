@@ -27,6 +27,7 @@
 #include "daftar/Cover.h"
 #include <QElapsedTimer>
 #include "draw/Covers.h"
+#include "draw/DaftarCovers.h"
 #include "draw/Render.h"
 #include "tests/Golden.h"
 #include "tests/SelfTest.h"
@@ -111,6 +112,7 @@ int main(int argc, char* argv[]) {
     QDir().mkpath(dir);
     for (const PaperTemplate& t : paperTemplates()) draw::paperImage(t.id, "#fffdf7", 794, 1123, 1.0).save(dir + "/" + t.id + ".png");
     for (const draw::CoverDesign& d : draw::coverDesigns()) draw::paperImage(d.tmpl, "#2563eb", 794, 1123, 0.5).save(dir + "/" + d.tmpl + ".png");
+    for (const draw::CoverDesign& d : draw::daftarCoverDesigns()) draw::paperImage(d.tmpl, "#8a1c2c", 794, 1123, 0.5).save(dir + "/" + d.tmpl + ".png");
     return 0;
   }
   // The log (Settings → Updates → Save logs…), for the app as people use it.

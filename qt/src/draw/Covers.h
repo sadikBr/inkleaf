@@ -30,8 +30,11 @@ struct CoverText {
   Box date;  ///< x, y, w (h unused)
   QString align, titleColor, dateColor, font;
   double maxSize = 0, dateSize = 0;
+  QString dateFont = QString();  ///< (empty: the title's)
+  bool dateBold = false;
 };
-CoverText coverText(const QString& design, double w, double h);
+/// (`color`: the cover's, for the designs whose title takes it.)
+CoverText coverText(const QString& design, double w, double h, const QString& color = QString());
 /// The cream panel in the middle of the zellige cover (the daftar's details go on it).
 Box zelligePanel(double w, double h);
 

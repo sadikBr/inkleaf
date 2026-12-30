@@ -2,15 +2,18 @@
 #include "Ink.h"
 
 #include "daftar/Cover.h"
+#include "daftar/Daftar.h"
 
 #include <QCoreApplication>
 #include <QMetaObject>
 #include <QThread>
 #include <QUrl>
 #include <QJsonArray>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <array>
+#include <optional>
 #include <cmath>
 #include <vector>
 
@@ -231,13 +234,19 @@ class CoverResponse : public QQuickImageResponse, public QRunnable {
 public:
   CoverResponse(const QString& id, const QSize& requested) : m_id(id), m_requested(requested) { setAutoDelete(false); }
   void run() override {
-    const QStringList p = m_id.split('/');
+    QStringList p = m_id.split('/');
+    // A daftar's preview ends with its details: "~" and their JSON.
+    std::optional<daftar::Meta> meta;
+    if (p.size() > 4 && p.last().startsWith('~')) {
+      const QJsonObject o = QJsonDocument::fromJson(QUrl::fromPercentEncoding(p.takeLast().mid(1).toUtf8()).toUtf8()).object();
+      if (!o.isEmpty()) meta = daftar::Meta::fromJson(o);
+    }
     const QString design = p.value(0, "classic");
     const QString color = "#" + p.value(1, "2563eb");
     const bool landscape = p.value(2) == "1";
     const QString title = QUrl::fromPercentEncoding(p.mid(3).join('/').toUtf8());
     const int w = m_requested.isValid() && m_requested.width() > 0 ? m_requested.width() : 240;
-    m_image = cover::coverPreview(design, color, title, w, landscape);
+    m_image = cover::coverPreview(design, color, title, w, landscape, meta ? &*meta : nullptr);
     emit finished();
   }
   QQuickTextureFactory* textureFactory() const override { return QQuickTextureFactory::textureFactoryForImage(m_image); }

@@ -80,7 +80,8 @@ std::vector<ed::El> pageElements(const QString& tmpl, const Meta& meta, const QS
 /// A sticky note per lesson on the timetable page, coloured by class.
 std::vector<ed::El> timetableElements(const Meta& meta, double w, double h);
 /// The cover's details under its title: school, subject, teacher and classes.
-std::vector<ed::El> coverElements(const Meta& meta, double w, double h);
+/// (`tmpl`, `color`: the cover page's design and colour, which decide where the details go.)
+std::vector<ed::El> coverElements(const Meta& meta, double w, double h, const QString& tmpl = QString(), const QString& color = QString());
 
 // --- lessons
 /// The class's lesson today closest to `now`, skipping lessons already logged ("HH:MM" starts).

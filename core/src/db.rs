@@ -297,6 +297,10 @@ pub const TEMPLATES: &[&str] = &[
     "cover-tajlid",
     "cover-andalus",
     "cover-banded",
+    "cover-nuit",
+    "cover-hassan",
+    "cover-koutoubia",
+    "cover-qandil",
 ];
 
 /// A daftar tankiit's mark sheet: "daftar-marks-s<1|2>-<1..4>[a][m]" (its term,

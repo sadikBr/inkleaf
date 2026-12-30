@@ -23,8 +23,8 @@ namespace {
 struct Placed {
   ed::El title, date;
 };
-Placed layoutText(const QString& design, const QString& title, const QString& date, double w, double h) {
-  const draw::CoverText t = draw::coverText(design, w, h);
+Placed layoutText(const QString& design, const QString& title, const QString& date, double w, double h, const QString& color) {
+  const draw::CoverText t = draw::coverText(design, w, h, color);
   const draw::Box& box = t.title;
   double size = t.maxSize;
   auto width = [&](double s) { return draw::measureText(title, t.font, s) * 1.06; };
@@ -44,14 +44,15 @@ Placed layoutText(const QString& design, const QString& title, const QString& da
   p.title.w = box.w;
   p.title.fontSize = size;
   p.title.color = t.titleColor;
-  p.title.bold = t.font == "sans";
+  p.title.bold = t.font == "sans" || t.font == "book";
   p.title.text = title;
   p.date.x = t.date.x;
   p.date.y = t.date.y;
   p.date.w = t.date.w;
   p.date.fontSize = t.dateSize;
   p.date.color = t.dateColor;
-  p.date.bold = false;
+  p.date.bold = t.dateBold;
+  if (!t.dateFont.isEmpty()) p.date.font = t.dateFont;
   p.date.text = date;
   return p;
 }
@@ -81,8 +82,8 @@ QJsonArray json(const std::vector<ed::El>& els) {
 
 QString monthYear() { return QLocale().toString(daftar::today(), "MMMM yyyy"); }
 
-std::vector<ed::El> coverTextElements(const QString& design, const QString& title, const QString& date, double w, double h) {
-  Placed l = layoutText(design, title, date, w, h);
+std::vector<ed::El> coverTextElements(const QString& design, const QString& title, const QString& date, double w, double h, const QString& color) {
+  Placed l = layoutText(design, title, date, w, h, color);
   l.title.id = ed::newId();
   l.title.z = 0;
   l.title.role = "cover-title";
@@ -105,7 +106,7 @@ void setUpCover(const QJsonObject& nb) {
   if (pages.isEmpty()) return;
   const QJsonObject page = pages.at(0).toObject();
   if (!draw::isCoverTemplate(page["template"].toString())) return;
-  store::saveElements(page["id"].toString(), coverTextElements(draw::coverDesignOf(page["template"].toString()), nb["title"].toString(), monthYear(), page["width"].toDouble(), page["height"].toDouble()));
+  store::saveElements(page["id"].toString(), coverTextElements(draw::coverDesignOf(page["template"].toString()), nb["title"].toString(), monthYear(), page["width"].toDouble(), page["height"].toDouble(), page["paperColor"].toString()));
   refreshCoverThumbnail(page);
 }
 
@@ -118,7 +119,7 @@ void applyCover(const QJsonObject& nb, const QString& design, const QString& col
   if (page.isEmpty() || !draw::isCoverTemplate(page["template"].toString())) {
     page = store::addPage(id, 0, tmpl);
     store::setPageTemplate(page["id"].toString(), tmpl, color);
-    store::saveElements(page["id"].toString(), coverTextElements(design, nb["title"].toString(), monthYear(), page["width"].toDouble(), page["height"].toDouble()));
+    store::saveElements(page["id"].toString(), coverTextElements(design, nb["title"].toString(), monthYear(), page["width"].toDouble(), page["height"].toDouble(), color));
   } else {
     store::setPageTemplate(page["id"].toString(), tmpl, color);
     std::vector<ed::El> els = store::elements(page["id"].toString());
@@ -133,7 +134,7 @@ void applyCover(const QJsonObject& nb, const QString& design, const QString& col
       const ed::El& e = els[size_t(i)];
       if (i != titleAt && e.kind == ed::Kind::Text && (e.role == QStringLiteral("cover-date") || (!e.role && DATE_RE.match(e.text.trimmed()).hasMatch()))) dateAt = i;
     }
-    const Placed l = layoutText(design, titleAt >= 0 ? els[size_t(titleAt)].text : nb["title"].toString(), dateAt >= 0 ? els[size_t(dateAt)].text : monthYear(), page["width"].toDouble(), page["height"].toDouble());
+    const Placed l = layoutText(design, titleAt >= 0 ? els[size_t(titleAt)].text : nb["title"].toString(), dateAt >= 0 ? els[size_t(dateAt)].text : monthYear(), page["width"].toDouble(), page["height"].toDouble(), color);
     if (titleAt >= 0) place(els[size_t(titleAt)], l.title, "cover-title");
     if (dateAt >= 0) place(els[size_t(dateAt)], l.date, "cover-date");
     store::saveElements(page["id"].toString(), els);
@@ -155,7 +156,7 @@ void retitle(const QString& notebookId, const QString& oldTitle, const QString& 
   }
   if (at < 0 || els[size_t(at)].text == title) return;
   // Laid out again for the new length (a long title gets smaller letters).
-  const Placed l = layoutText(draw::coverDesignOf(tmpl), title, monthYear(), page["width"].toDouble(), page["height"].toDouble());
+  const Placed l = layoutText(draw::coverDesignOf(tmpl), title, monthYear(), page["width"].toDouble(), page["height"].toDouble(), page["paperColor"].toString());
   place(els[size_t(at)], l.title, "cover-title");
   store::saveElements(page["id"].toString(), els);
   refreshCoverThumbnail(page);
@@ -189,11 +190,17 @@ QImage coverBackground(const QString& tmpl, const QString& color, double w, doub
 
 }  // namespace
 
-QImage coverPreview(const QString& design, const QString& color, const QString& title, int pixelWidth, bool landscape) {
+QImage coverPreview(const QString& design, const QString& color, const QString& title, int pixelWidth, bool landscape, const daftar::Meta* meta) {
   const double w = landscape ? 1123 : 794;
   const double h = landscape ? 794 : 1123;
   const double scale = pixelWidth / w;
-  const std::vector<ed::El> els = coverTextElements(design, title.isEmpty() ? QStringLiteral("Untitled") : title, monthYear(), w, h);
+  std::vector<ed::El> els = coverTextElements(design, title.isEmpty() ? QStringLiteral("Untitled") : title, monthYear(), w, h, color);
+  // A daftar's: its details too, as it will have them.
+  if (meta) {
+    for (ed::El& e : els)
+      if (e.role == QStringLiteral("cover-date") && !meta->year.isEmpty()) e.text = meta->year;
+    for (ed::El& e : daftar::coverElements(*meta, w, h, draw::coverTemplate(design), color)) els.push_back(std::move(e));
+  }
   // The title and date over the design's picture, as renderPage would draw them.
   QImage img = coverBackground(draw::coverTemplate(design), color, w, h, scale);
   img.detach();

@@ -35,10 +35,17 @@ Popup {
     property var holidays: []
     property string cover: "#5b2a5e"
     /// The cover's pattern: the designs with a panel for the daftar's details.
-    property string design: "zellige"
-    readonly property var designs: [{ id: "zellige", ar: "زليج", fr: "Zellige" }, { id: "berber", ar: "زربية أمازيغية", fr: "Amazigh rug" },
+    property string design: "hassan"
+    readonly property var designs: [{ id: "hassan", ar: "صومعة حسان", fr: "Hassan Tower" }, { id: "koutoubia", ar: "الكتبية", fr: "Koutoubia" },
+                                    { id: "qandil", ar: "قوس وفوانيس", fr: "Arch & lanterns" }, { id: "nuit", ar: "ليلة ذهبية", fr: "Golden night" },
+                                    { id: "zellige", ar: "زليج", fr: "Zellige" }, { id: "berber", ar: "زربية أمازيغية", fr: "Amazigh rug" },
                                     { id: "tajlid", ar: "جلد وذهب", fr: "Leather & gold" }, { id: "andalus", ar: "أندلسي", fr: "Andalusian" }, { id: "banded", ar: "عصري", fr: "Modern" }]
-    function coverUrl(d) { return "image://cover/" + d + "/" + cover.replace("#", "") + "/0/" + encodeURIComponent(v.title || (tankiit ? "دفتر التنقيط" : "دفتر النصوص")) }
+    // (With the daftar's details, so the preview shows them where they will go.)
+    function coverUrl(d) {
+        const details = { region: v.region || "", directorate: v.directorate || "", school: v.school || "", subject: v.subject || "", teacher: v.teacher || "",
+                          classes: classes.map(c => c.name), year: v.year || "", font: writeFont }
+        return "image://cover/" + d + "/" + cover.replace("#", "") + "/0/" + encodeURIComponent(v.title || (tankiit ? "دفتر التنقيط" : "دفتر النصوص")) + "/~" + encodeURIComponent(JSON.stringify(details))
+    }
     property string error: ""
 
     readonly property var days: DaftarApi.days()
@@ -49,7 +56,7 @@ Popup {
                                          "#a3e635", "#22d3ee", "#818cf8", "#e879f9", "#c8a27a", "#b5b35c", "#a8a29e"]
     /// Colours chosen for classes: { name: "#hex" }.
     property var chosen: ({})
-    readonly property var coverColors: ["#5b2a5e", "#1f7a4a", "#1f6fd1", "#2d2f72", "#d1245f", "#e0612a", "#0d9488", "#475569"]
+    readonly property var coverColors: ["#5b2a5e", "#8a1c2c", "#1f7a4a", "#1f6fd1", "#2d2f72", "#d1245f", "#e0612a", "#0d9488", "#475569"]
     // (`page`: the step's page below.)
     readonly property var steps: {
         const s = [{ ar: "المؤسسة", fr: "School", page: 0 }, { ar: "الأقسام", fr: "Classes", page: 1 }].concat(tankiit
@@ -80,7 +87,7 @@ Popup {
         holidays = parse(values.holidays)
         chosen = parseMap(values.classColors)
         cover = "#5b2a5e"
-        design = "zellige"
+        design = "hassan"
         error = ""
         step = 0
         brush = classes.length ? classes[0].name : ""

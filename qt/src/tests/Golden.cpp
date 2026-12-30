@@ -29,6 +29,7 @@
 #include "../daftar/DaftarEditor.h"
 #include "../daftar/Store.h"
 #include "../draw/Covers.h"
+#include "../draw/DaftarCovers.h"
 #include "../draw/DaftarPapers.h"
 #include "../draw/Elements.h"
 #include "../draw/Render.h"
@@ -284,6 +285,21 @@ std::vector<std::pair<QString, std::function<QImage()>>> pictures() {
   }
   out.push_back({"cover-zellige-landscape-purple", [] { return draw::paperImage("cover-zellige", "#5b2a5e", 1123, 794, 0.5); }});
   out.push_back({"cover-kraft-green", [] { return draw::paperImage("cover-kraft", "#16a34a", 794, 1123, 0.5); }});
+  for (const draw::CoverDesign& d : draw::daftarCoverDesigns()) {
+    const QString tmpl = d.tmpl;
+    out.push_back({"cover-" + d.id, [=] { return draw::paperImage(tmpl, "#8a1c2c", 794, 1123, 0.5); }});
+  }
+  // A daftar's cover as its setup shows it, with its details.
+  out.push_back({"cover-preview-daftar-hassan", [] {
+                   daftar::Meta m;
+                   m.region = QStringLiteral("الأكاديمية الجهوية للتربية والتكوين");
+                   m.school = QStringLiteral("الثانوية الإعدادية ابن خلدون");
+                   m.subject = QStringLiteral("التربية الإسلامية");
+                   m.teacher = QStringLiteral("فاطمة الزهراء");
+                   m.classes = {"1APIC", "2APIC"};
+                   m.year = "2026-2027";
+                   return cover::coverPreview("hassan", "#1d5c45", QStringLiteral("دفتر النصوص"), 400, false, &m);
+                 }});
   for (const auto& [name, el] : samples::sampleElements()) {
     const QJsonObject e = el;
     out.push_back({name, [=] {
