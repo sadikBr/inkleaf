@@ -5,6 +5,14 @@ Updates → What's new) and on its GitHub release. Keep them short, one line
 per change, written for the people using Inkleaf. A release needs its
 section here before it can be published (`scripts/check-version.py`).
 
+## 0.22.19
+
+- Classes by grade: in a daftar's setup, choose a grade (primary, collège or lycée), then add its classes. The timetable page starts with «الأقسام المسندة», a row for each grade with its classes.
+- The classes are no longer on the covers and title pages; the title pages show the subject instead of the printed books' leftovers.
+- Prettier daftar pages: gold ornaments, a zellige border, headings on gold-edged bands, an arch around the title.
+- The covers' header lines say what they are («الجهة : …», «المؤسسة : …»).
+- Fixed the student list's and the lesson pages' table headers.
+
 ## 0.22.18
 
 - A new look for the daftar pages: the text in IBM Plex Sans Arabic and the titles in Amiri, the headings on soft bands with rosettes, bands of small stars along the pages, softer tables, and ornamental title pages.
