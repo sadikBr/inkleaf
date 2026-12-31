@@ -168,6 +168,8 @@ TEST("daftar covers", "a printed-daftar cover: the title in the cover's colour, 
   QHash<QString, ed::El> t = texts();
   // The subject on the ribbon (with «مادة»), the teacher in the label, the year in the band.
   CHECK(t.contains("مادة التربية الإسلامية"));
+  // The header's lines say what they are (the school's name doesn't).
+  CHECK(t.contains("المؤسسة : ثانوية ابن خلدون"));
   CHECK(t.contains("فاطمة الزهراء"));
   CHECK(t.contains("الموسم الدراسي"));
   CHECK(t.contains("2026-2027") && t.value("2026-2027").role == QStringLiteral("cover-date"));

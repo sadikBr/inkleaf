@@ -1,5 +1,8 @@
 #include "DaftarPapers.h"
 
+#include <QBrush>
+#include <QColor>
+#include <QLinearGradient>
 #include <QRegularExpression>
 #include <QStringList>
 #include <algorithm>
@@ -114,6 +117,18 @@ void roundRect(Canvas& c, double x, double y, double w, double h, double r) {
   c.closePath();
 }
 
+/// A box rounded at its top corners only (a header on top of a table).
+void topRounded(Canvas& c, double x, double y, double w, double h, double r) {
+  c.beginPath();
+  c.moveTo(x, y + h);
+  c.lineTo(x, y + r);
+  c.quadraticCurveTo(x, y, x + r, y);
+  c.lineTo(x + w - r, y);
+  c.quadraticCurveTo(x + w, y, x + w, y + r);
+  c.lineTo(x + w, y + h);
+  c.closePath();
+}
+
 void line(Canvas& c, double x0, double y0, double x1, double y1, const QString& color, double width = 1) {
   c.setStroke(color);
   c.setLineWidth(width);
@@ -130,77 +145,161 @@ void dotted(Canvas& c, double x0, double x1, double y, const QString& color = "r
 
 void star8(Canvas& c, double cx, double cy, double r, double turn);
 
-/// A band of small eight-pointed stars along the top of the page (and a thinner one at the bottom).
+// --- ornaments ----------------------------------------------------------------------
+
+/// The gold the pages' ornaments share with the daftar covers.
+const QString GOLD = "#c29a45", GOLD_LIGHT = "#ead7a4";
+
+/// A CSS colour as tint() and deep() give it ("rgb(r, g, b)"), or "#rrggbb".
+QColor colorOf(const QString& css) {
+  static const QRegularExpression rgb(QStringLiteral("rgb\\((\\d+),\\s*(\\d+),\\s*(\\d+)\\)"));
+  const auto m = rgb.match(css);
+  return m.hasMatch() ? QColor(m.captured(1).toInt(), m.captured(2).toInt(), m.captured(3).toInt()) : QColor(css);
+}
+/// A fill running from `top` to `bottom` (colours) down a box.
+void gradientFill(Canvas& c, double y0, double y1, const QString& top, const QString& bottom) {
+  QLinearGradient g(0, y0, 0, y1);
+  g.setColorAt(0, colorOf(top));
+  g.setColorAt(1, colorOf(bottom));
+  c.setFill(QBrush(g));
+}
+/// A small diamond (a square on its point).
+void diamond(Canvas& c, double x, double y, double r) {
+  c.beginPath();
+  c.moveTo(x, y - r);
+  c.lineTo(x + r, y);
+  c.lineTo(x, y + r);
+  c.lineTo(x - r, y);
+  c.closePath();
+}
+
+/// A zellige border along the top of the page (and a narrower one at the
+/// bottom): stars in the page's colour, gold diamonds between them, a double rule.
 void topStrip(Canvas& c, double w, const QString& accent) {
-  for (const auto& [y0, hgt, r] : {std::array<double, 3>{0, 22, 6.2}, std::array<double, 3>{1123 - 12, 12, 3.6}}) {
-    c.setFill(tint(accent, 0.84));
+  for (const auto& [y0, hgt, r] : {std::array<double, 3>{0, 26, 8.2}, std::array<double, 3>{1123 - 15, 15, 4.8}}) {
+    gradientFill(c, y0, y0 + hgt, tint(accent, 0.8), tint(accent, 0.9));
     c.fillRect(0, y0, w, hgt);
-    c.setFill(tint(accent, 0.55));
-    for (double x = 11; x < w; x += 22) {
-      star8(c, x, y0 + hgt / 2, r, M_PI / 8);
+    const double cy = y0 + hgt / 2, step = r * 3.2;
+    for (double x = step / 2; x < w + step; x += step) {
+      star8(c, x, cy, r, M_PI / 8);
+      c.setFill(accent);
       c.fill();
-    }
-    c.setFill("#ffffff");
-    for (double x = 22; x < w; x += 22) {
+      star8(c, x, cy, r * 0.55, 0);
+      c.setFill(tint(accent, 0.75));
+      c.fill();
       c.beginPath();
-      c.arc(x, y0 + hgt / 2, r * 0.32, 0, 2 * M_PI);
+      c.arc(x, cy, r * 0.18, 0, 2 * M_PI);
+      c.setFill(GOLD);
+      c.fill();
+      diamond(c, x + step / 2, cy, r * 0.42);
+      c.setFill(GOLD);
       c.fill();
     }
-    line(c, 0, y0 == 0 ? hgt : y0, w, y0 == 0 ? hgt : y0, tint(accent, 0.35), 1.2);
+    const bool top = y0 == 0;
+    const double edge = top ? hgt : y0;
+    line(c, 0, edge, w, edge, GOLD, 1.3);
+    line(c, 0, edge + (top ? 3.5 : -3.5), w, edge + (top ? 3.5 : -3.5), tint(accent, 0.45), 0.8);
   }
 }
 
-/// A small rosette: a star with a lighter star and a dot inside.
+/// A small rosette: a star in the page's colour, a gold star inside, a dot.
 void rosette(Canvas& c, double x, double y, double r, const QString& accent) {
   star8(c, x, y, r, M_PI / 8);
   c.setFill(accent);
   c.fill();
-  star8(c, x, y, r * 0.58, 0);
-  c.setFill(tint(accent, 0.7));
+  star8(c, x, y, r * 0.6, 0);
+  c.setFill(GOLD_LIGHT);
   c.fill();
   c.beginPath();
-  c.arc(x, y, r * 0.2, 0, 2 * M_PI);
+  c.arc(x, y, r * 0.22, 0, 2 * M_PI);
   c.setFill(accent);
   c.fill();
 }
 
-/// A page heading in Amiri on a soft band, a rosette and a fine line each side of it.
+/// A cartouche: a band with pointed ends, centred on (cx, cy).
+void cartouche(Canvas& c, double cx, double cy, double w, double h, double tip) {
+  c.beginPath();
+  c.moveTo(cx - w / 2 - tip, cy);
+  c.lineTo(cx - w / 2, cy - h / 2);
+  c.lineTo(cx + w / 2, cy - h / 2);
+  c.lineTo(cx + w / 2 + tip, cy);
+  c.lineTo(cx + w / 2, cy + h / 2);
+  c.lineTo(cx - w / 2, cy + h / 2);
+  c.closePath();
+}
+
+/// A page heading in Amiri on a soft cartouche with a gold edge, a rosette at
+/// each point and a gold rule, a diamond at its end, each side of it.
 void heading(Canvas& c, const QString& ar, const QString& fr, double w, double y, const QString& accent = PURPLE) {
   Q_UNUSED(fr);
   const double size = ar.size() > 26 ? 27 : 30;
   static Canvas* measurer = new Canvas(300, 150);
   measurer->setFont(pageFont(size, true, true));
-  const double tw = measurer->textWidth(ar), bw = tw + 64, cx = w / 2;
-  c.setFill(tint(accent, 0.9));
-  roundRect(c, cx - bw / 2, y - 22, bw, 42, 21);
-  c.fill();
+  const double tw = measurer->textWidth(ar), bw = tw + 44, cx = w / 2, cy = y - 1;
   for (double sd : {-1.0, 1.0}) {
-    const double x0 = cx + sd * (bw / 2 + 12), x1 = cx + sd * std::min(bw / 2 + 120, w / 2 - 56);
-    line(c, x0, y - 1, x1, y - 1, tint(accent, 0.45), 1.2);
-    c.beginPath();
-    c.arc(x1, y - 1, 2.4, 0, 2 * M_PI);
-    c.setFill(tint(accent, 0.45));
+    const double x0 = cx + sd * (bw / 2 + 30), x1 = cx + sd * std::min(bw / 2 + 140, w / 2 - 50);
+    line(c, x0, cy, x1, cy, GOLD, 1.2);
+    line(c, x0, cy + 4, x1 - sd * 26, cy + 4, tint(accent, 0.55), 0.8);
+    diamond(c, x1, cy, 4.5);
+    c.setFill(GOLD);
     c.fill();
-    rosette(c, cx + sd * (bw / 2 - 2), y - 1, 9, accent);
+    c.beginPath();
+    c.arc(x1 - sd * 11, cy, 2, 0, 2 * M_PI);
+    c.setFill(accent);
+    c.fill();
   }
-  text(c, ar, cx, y + 9, Title(size, deep(accent, 0.25)));
+  gradientFill(c, cy - 22, cy + 22, tint(accent, 0.82), tint(accent, 0.93));
+  cartouche(c, cx, cy, bw, 44, 18);
+  c.fill();
+  c.setStroke(GOLD);
+  c.setLineWidth(1.4);
+  cartouche(c, cx, cy, bw, 44, 18);
+  c.stroke();
+  c.setStroke(tint(accent, 0.55));
+  c.setLineWidth(0.7);
+  cartouche(c, cx, cy, bw - 10, 34, 13);
+  c.stroke();
+  for (double sd : {-1.0, 1.0}) rosette(c, cx + sd * (bw / 2 + 18), cy, 8.5, accent);
+  text(c, ar, cx, y + 9, Title(size, deep(accent, 0.3)));
 }
 
-/// A rounded band across the page with a white section name and a small star each end.
+/// A section's band across the page: the page's colour with a gold edge,
+/// pointed ends, gold stars, its name in white.
 void sectionBand(Canvas& c, const QString& label, const QString& fr, double x0, double x1, double y, const QString& accent) {
-  c.setFill(accent);
-  roundRect(c, x0, y, x1 - x0, 32, 16);
+  Q_UNUSED(fr);
+  const double cx = (x0 + x1) / 2, w = x1 - x0 - 28;
+  gradientFill(c, y, y + 32, tint(accent, 0.12), deep(accent, 0.15));
+  cartouche(c, cx, y + 16, w, 32, 14);
   c.fill();
-  c.setFill(tint(accent, 0.25));
-  roundRect(c, x0 + 3, y + 3, x1 - x0 - 6, 13, 8);
-  c.fill();
-  for (double x : {x0 + 20, x1 - 20}) {
-    star8(c, x, y + 16, 7, M_PI / 8);
-    c.setFill(tint(accent, 0.75));
+  c.setStroke(GOLD_LIGHT);
+  c.setLineWidth(1);
+  cartouche(c, cx, y + 16, w - 8, 24, 10);
+  c.stroke();
+  for (double x : {x0 + 34, x1 - 34}) {
+    star8(c, x, y + 16, 6.5, M_PI / 8);
+    c.setFill(GOLD_LIGHT);
     c.fill();
   }
-  Q_UNUSED(fr);
-  text(c, label, (x0 + x1) / 2, y + 22, T(15, true, "#ffffff", 'c'));
+  text(c, label, cx, y + 22, T(15, true, "#ffffff", 'c'));
+}
+
+/// A small gold vine curling into a page's lower corner (`sd`: 1 right, -1 left).
+void cornerVine(Canvas& c, double x, double y, double sd, const QString& accent) {
+  c.setStroke(GOLD);
+  c.setLineWidth(1.3);
+  c.beginPath();
+  c.moveTo(x, y);
+  c.bezierCurveTo(x - sd * 6, y - 22, x - sd * 26, y - 30, x - sd * 40, y - 20);
+  c.moveTo(x, y);
+  c.bezierCurveTo(x - sd * 18, y - 4, x - sd * 34, y + 2, x - sd * 46, y - 6);
+  c.stroke();
+  for (const auto& [lx, ly] : {std::pair<double, double>{x - sd * 40, y - 20}, {x - sd * 46, y - 6}}) {
+    c.beginPath();
+    c.arc(lx, ly, 2.4, 0, 2 * M_PI);
+    c.setFill(GOLD);
+    c.fill();
+  }
+  rosette(c, x, y, 7, accent);
 }
 
 struct Col {
@@ -228,6 +327,8 @@ struct TableOpts {
   bool stripes = false;
   /// Faint numbers in the first column, starting at this number (0: none).
   int numberFrom = 0;
+  /// The header's top corners rounded (not when something sits on top of it).
+  bool round = true;
 };
 
 /// A table with a coloured header (white labels) and ruled rows.
@@ -242,19 +343,10 @@ void table(Canvas& c, const std::vector<Col>& cols, double x0, double x1, double
     c.setFill(tint(accent, 0.88));
     c.fillRect(edges[0].x0, y0 + headH, edges[0].x1 - edges[0].x0, rows * rowH);
   }
-  // The header: the accent, rounded at the top, a lighter line along its foot.
-  c.setFill(accent);
-  c.beginPath();
-  c.moveTo(x0, y0 + headH);
-  c.lineTo(x0, y0 + 8);
-  c.quadraticCurveTo(x0, y0, x0 + 8, y0);
-  c.lineTo(x1 - 8, y0);
-  c.quadraticCurveTo(x1, y0, x1, y0 + 8);
-  c.lineTo(x1, y0 + headH);
-  c.closePath();
+  // The header: the accent, a little deeper at its foot, rounded at the top, a gold rule under it.
+  gradientFill(c, y0, y0 + headH, tint(accent, 0.06), deep(accent, 0.16));
+  topRounded(c, x0, y0, x1 - x0, headH, o.round ? 8 : 0);
   c.fill();
-  c.setFill(tint(accent, 0.55));
-  c.fillRect(x0, y0 + headH - 3, x1 - x0, 3);
   for (size_t i = 0; i < edges.size(); ++i) {
     const Col& col = cols[i];
     const Column& e = edges[i];
@@ -273,6 +365,7 @@ void table(Canvas& c, const std::vector<Col>& cols, double x0, double x1, double
     if (i > 0) line(c, e.x1, y0 + headH, e.x1, bottom, accent, 1);
   }
   for (int r = 1; r < rows; r++) line(c, x0, y0 + headH + r * rowH, x1, y0 + headH + r * rowH, tint(accent, 0.45), 0.8);
+  line(c, x0, y0 + headH, x1, y0 + headH, GOLD, 1.6);
   if (o.numberFrom > 0) {
     const Column& e = edges[0];
     for (int r = 0; r < rows; r++) text(c, QString::number(o.numberFrom + r), (e.x0 + e.x1) / 2, y0 + headH + r * rowH + rowH / 2 + 4, T(10, false, tint(INK, 0.55), 'c'));
@@ -280,10 +373,10 @@ void table(Canvas& c, const std::vector<Col>& cols, double x0, double x1, double
   c.setStroke(accent);
   c.setLineWidth(1.4);
   c.beginPath();
-  c.moveTo(x0, y0 + 8);
+  c.moveTo(x0, y0 + (o.round ? 8 : 0));
   c.lineTo(x0, bottom);
   c.lineTo(x1, bottom);
-  c.lineTo(x1, y0 + 8);
+  c.lineTo(x1, y0 + (o.round ? 8 : 0));
   c.stroke();
 }
 
@@ -507,80 +600,146 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
   SlotMap out;
   const double mid = w / 2;
   if (t == "daftar-title" || t == "daftar-tankiit-title") {
-    // An ornamental frame: a band of stars between two rules, rosettes at the corners.
-    c.setFill(tint(accent, 0.9));
+    // An ornamental frame: zellige stars and gold diamonds between gold rules, rosettes at the corners.
+    gradientFill(c, 22, h - 22, tint(accent, 0.84), tint(accent, 0.9));
     c.fillRect(22, 22, w - 44, h - 44);
     c.setFill("#ffffff");
-    c.fillRect(40, 40, w - 80, h - 80);
-    c.setStroke(accent);
+    c.fillRect(42, 42, w - 84, h - 84);
+    c.setStroke(GOLD);
     c.setLineWidth(1.6);
     c.strokeRect(22, 22, w - 44, h - 44);
-    c.setLineWidth(0.9);
-    c.strokeRect(40, 40, w - 80, h - 80);
-    c.setFill(tint(accent, 0.6));
-    for (double x = 62; x < w - 50; x += 24)
-      for (double y : {31.0, h - 31}) {
-        star8(c, x, y, 4.2, M_PI / 8);
-        c.fill();
+    c.strokeRect(42, 42, w - 84, h - 84);
+    c.setStroke(accent);
+    c.setLineWidth(0.8);
+    c.strokeRect(47, 47, w - 94, h - 94);
+    auto bandStar = [&](double x, double y, int k) {
+      if (k % 2) {
+        diamond(c, x, y, 3.2);
+        c.setFill(GOLD);
+      } else {
+        star8(c, x, y, 5.2, M_PI / 8);
+        c.setFill(accent);
       }
-    for (double y = 62; y < h - 50; y += 24)
-      for (double x : {31.0, w - 31}) {
-        star8(c, x, y, 4.2, M_PI / 8);
-        c.fill();
-      }
-    for (const auto& [x, y] : {std::pair<double, double>{31, 31}, {w - 31, 31}, {31, h - 31}, {w - 31, h - 31}}) rosette(c, x, y, 15, accent);
-    text(c, "بسم الله الرحمن الرحيم", mid, 96, Title(26, deep(accent, 0.3)));
+      c.fill();
+    };
+    int k = 0;
+    for (double x = 64; x < w - 56; x += 14, k++)
+      for (double y : {32.0, h - 32}) bandStar(x, y, k);
+    k = 0;
+    for (double y = 64; y < h - 56; y += 14, k++)
+      for (double x : {32.0, w - 32}) bandStar(x, y, k);
+    for (const auto& [x, y] : {std::pair<double, double>{32, 32}, {w - 32, 32}, {32, h - 32}, {w - 32, h - 32}}) {
+      c.beginPath();
+      c.arc(x, y, 17, 0, 2 * M_PI);
+      c.setFill("#ffffff");
+      c.fill();
+      rosette(c, x, y, 15, accent);
+    }
+    // بسم الله between two small gold rules.
+    text(c, "بسم الله الرحمن الرحيم", mid, 98, Title(26, deep(accent, 0.3)));
+    for (double sd : {-1.0, 1.0}) {
+      line(c, mid + sd * 120, 90, mid + sd * 190, 90, GOLD, 1.1);
+      diamond(c, mid + sd * 196, 90, 3.5);
+      c.setFill(GOLD);
+      c.fill();
+    }
     out["region"] = field(c, "الجهة", w - 70, mid + 30, 150, 14);
     out["directorate"] = field(c, "المديرية الإقليمية", w - 70, mid + 30, 186, 14);
-    text(c, "وثائقي التربوية", 70, 170, T(18, true, {}, 'l'));
-    // A rosette over the title: an eight-pointed star in two shades, a ring of small stars.
+    // A pointed arch round the title, the rosette at its top: a soft panel with a gold double edge.
+    auto arch = [&](double in) {
+      const double x0 = 128 + in, x1 = w - 128 - in, base = 712 - in, spring = 400, r = (x1 - x0) / 2;
+      c.beginPath();
+      c.moveTo(x0, base);
+      c.lineTo(x0, spring);
+      const double apex = 206 + in * 1.4;
+      c.bezierCurveTo(x0, spring - r * 0.58, mid - r * 0.3, apex + r * 0.16, mid, apex);
+      c.bezierCurveTo(mid + r * 0.3, apex + r * 0.16, x1, spring - r * 0.58, x1, spring);
+      c.lineTo(x1, base);
+      c.closePath();
+    };
+    gradientFill(c, 214, 712, tint(accent, 0.9), "#ffffff");
+    arch(0);
+    c.fill();
+    c.setStroke(GOLD);
+    c.setLineWidth(1.6);
+    arch(0);
+    c.stroke();
+    c.setStroke(tint(accent, 0.5));
+    c.setLineWidth(0.8);
+    arch(7);
+    c.stroke();
+    // The rosette: a gold ring of stars round two stars in the page's colour.
+    c.setFill("#ffffff");
+    c.beginPath();
+    c.arc(mid, 320, 60, 0, 2 * M_PI);
+    c.fill();
+    c.setStroke(GOLD);
+    c.setLineWidth(1.4);
+    c.beginPath();
+    c.arc(mid, 320, 60, 0, 2 * M_PI);
+    c.stroke();
     c.setFill(tint(accent, 0.86));
     c.beginPath();
-    c.arc(mid, 320, 58, 0, 2 * M_PI);
+    c.arc(mid, 320, 55, 0, 2 * M_PI);
     c.fill();
-    for (int k = 0; k < 16; k++) {
-      const double a = k * M_PI / 8;
-      star8(c, mid + std::cos(a) * 46, 320 + std::sin(a) * 46, 4, M_PI / 8);
-      c.setFill(tint(accent, 0.5));
+    for (int j = 0; j < 16; j++) {
+      const double a = j * M_PI / 8;
+      star8(c, mid + std::cos(a) * 46, 320 + std::sin(a) * 46, 4.2, M_PI / 8);
+      c.setFill(j % 2 ? QString(GOLD) : tint(accent, 0.4));
       c.fill();
     }
     star8(c, mid, 320, 34, M_PI / 8);
     c.setFill(accent);
     c.fill();
-    star8(c, mid, 320, 22, 0);
-    c.setFill(tint(accent, 0.7));
+    star8(c, mid, 320, 23, 0);
+    c.setFill(GOLD_LIGHT);
     c.fill();
-    star8(c, mid, 320, 10, M_PI / 8);
+    star8(c, mid, 320, 12, M_PI / 8);
     c.setFill(accent);
     c.fill();
-    text(c, t == "daftar-tankiit-title" ? "دفتر التنقيط" : "دفتر النصوص", mid, 478, Title(96, accent));
-    // A flourish under the title.
+    c.beginPath();
+    c.arc(mid, 320, 4, 0, 2 * M_PI);
+    c.setFill(GOLD);
+    c.fill();
+    text(c, t == "daftar-tankiit-title" ? "دفتر التنقيط" : "دفتر النصوص", mid, 482, Title(96, accent));
+    // A flourish under the title: gold curls each side of a rosette.
     for (double sd : {-1.0, 1.0}) {
-      c.setStroke(tint(accent, 0.35));
-      c.setLineWidth(2);
+      c.setStroke(GOLD);
+      c.setLineWidth(1.8);
       c.beginPath();
-      c.moveTo(mid + sd * 24, 530);
-      c.bezierCurveTo(mid + sd * 80, 520, mid + sd * 130, 542, mid + sd * 190, 530);
+      c.moveTo(mid + sd * 22, 534);
+      c.bezierCurveTo(mid + sd * 80, 522, mid + sd * 130, 548, mid + sd * 186, 534);
       c.stroke();
+      c.setLineWidth(1);
       c.beginPath();
-      c.arc(mid + sd * 194, 530, 3, 0, 2 * M_PI);
-      c.setFill(tint(accent, 0.35));
+      c.moveTo(mid + sd * 140, 540);
+      c.quadraticCurveTo(mid + sd * 150, 554, mid + sd * 166, 546);
+      c.stroke();
+      diamond(c, mid + sd * 192, 534, 3.6);
+      c.setFill(GOLD);
       c.fill();
     }
-    rosette(c, mid, 530, 11, accent);
-    // The subtitle on a soft band.
-    c.setFill(tint(accent, 0.9));
-    roundRect(c, mid - 190, 578, 380, 40, 20);
+    rosette(c, mid, 534, 11, accent);
+    // The subject, under the title, on a soft cartouche.
+    gradientFill(c, 584, 628, tint(accent, 0.86), tint(accent, 0.94));
+    cartouche(c, mid, 604, 380, 42, 18);
     c.fill();
-    text(c, "خاص بالتعليم العمومي والخصوصي", mid, 605, T(19, true, deep(accent, 0.3), 'c'));
-    // A soft panel under the details.
-    c.setFill(tint(accent, 0.94));
+    c.setStroke(GOLD);
+    c.setLineWidth(1.2);
+    cartouche(c, mid, 604, 380, 42, 18);
+    c.stroke();
+    out["subject"] = field(c, "المادة", mid + 170, mid - 170, 610, 17);
+    // A soft panel under the details, its edge gold, rosettes on its top corners.
+    gradientFill(c, 818, 1004, tint(accent, 0.92), tint(accent, 0.96));
     roundRect(c, 58, 818, w - 116, 186, 18);
     c.fill();
-    c.setStroke(tint(accent, 0.7));
-    c.setLineWidth(1);
+    c.setStroke(GOLD);
+    c.setLineWidth(1.2);
     roundRect(c, 58, 818, w - 116, 186, 18);
     c.stroke();
+    for (double x : {78.0, w - 78}) rosette(c, x, 818, 9, accent);
+    cornerVine(c, 70, h - 72, -1, accent);
+    cornerVine(c, w - 70, h - 72, 1, accent);
     out["school"] = field(c, "المؤسسة", w - 70, mid + 20, 860);
     out["teacher"] = field(c, "الأستاذ(ة)", mid - 20, 70, 860);
     out["classes"] = field(c, "القسم", w - 70, mid + 20, 912);
@@ -591,9 +750,13 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
     topStrip(c, w, accent);
     heading(c, "ورقة التنقيط", "Relevé de notes", w, 62, accent);
     const QString term = m->term == 1 ? "الدورة الأولى" : "الدورة الثانية";
-    c.setFill(accent);
-    roundRect(c, mid - 90, 94, 180, 30, 14);
+    gradientFill(c, 94, 124, tint(accent, 0.1), deep(accent, 0.15));
+    roundRect(c, mid - 90, 94, 180, 30, 15);
     c.fill();
+    c.setStroke(GOLD_LIGHT);
+    c.setLineWidth(1);
+    roundRect(c, mid - 86, 98, 172, 22, 11);
+    c.stroke();
     text(c, term, mid, 115, T(15, true, "#ffffff", 'c'));
     out["school"] = field(c, "المؤسسة", w - M, mid + 20, 156, 13);
     out["year"] = field(c, "الموسم الدراسي", mid - 20, M, 156, 13);
@@ -606,10 +769,22 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
   } else if (t == "daftar-profile") {
     topStrip(c, w, accent);
     heading(c, "بطاقة المعلومات الشخصية للأستاذ(ة)", "Fiche de renseignements de l'enseignant(e)", w, 66, accent);
-    c.setStroke(INK);
-    c.setLineWidth(1.3);
-    c.strokeRect(mid - 52, 110, 104, 124);
-    text(c, "صورة", mid, 178, T(14, true, {}, 'c'));
+    // The photo's place: a soft frame with a gold edge and rosettes at its corners.
+    c.setFill(tint(accent, 0.93));
+    roundRect(c, mid - 52, 110, 104, 124, 8);
+    c.fill();
+    c.setStroke(GOLD);
+    c.setLineWidth(1.4);
+    roundRect(c, mid - 52, 110, 104, 124, 8);
+    c.stroke();
+    c.setStroke(tint(accent, 0.55));
+    c.setLineWidth(0.8);
+    c.setDash({4, 3});
+    roundRect(c, mid - 45, 117, 90, 110, 5);
+    c.stroke();
+    c.setDash({});
+    for (const auto& [x, y] : {std::pair<double, double>{mid - 52, 110}, {mid + 52, 110}, {mid - 52, 234}, {mid + 52, 234}}) rosette(c, x, y, 6, accent);
+    text(c, "صورة", mid, 178, T(14, true, deep(accent, 0.3), 'c'));
     double y = 262;
     for (const ProfileSection& s : profileSections()) {
       sectionBand(c, s.ar, s.fr, M, w - M, y, accent);
@@ -639,8 +814,10 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
     topStrip(c, w, accent);
     heading(c, "استعمال الزمن", "Emploi du temps", w, 86, accent);
     const TimetableBase L = timetableBase(w, h);
-    c.setFill(accent);
-    c.fillRect(L.m, L.top, w - 2 * L.m, L.headH);
+    gradientFill(c, L.top, L.top + L.headH, tint(accent, 0.06), deep(accent, 0.16));
+    topRounded(c, L.m, L.top, w - 2 * L.m, L.headH, 8);
+    c.fill();
+    line(c, L.m, L.top + L.headH, w - L.m, L.top + L.headH, GOLD, 1.6);
     for (const Day& d : L.days) {
       const double cx = (d.x0 + d.x1) / 2;
       text(c, d.ar, cx, L.top + 27, T(13, true, "#fff", 'c'));
@@ -684,7 +861,8 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
       const double x0 = right - S.tw;
       // "الفوج / المستوى" strip above the column headings.
       c.setFill(accent);
-      c.fillRect(x0, S.top, S.tw, 28);
+      topRounded(c, x0, S.top, S.tw, 28, 8);
+      c.fill();
       // Label, then a white box for its value to the left of it.
       auto labelled = [&](const QString& label, double xr, double boxW, const QString& key) {
         const double lw = text(c, label, xr, S.top + 19, T(12, true, "#fff"));
@@ -694,7 +872,7 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
       };
       labelled("الفوج", right - 10, 64, QString("group%1").arg(k));
       labelled("المستوى", right - S.tw * 0.5, 70, QString("level%1").arg(k));
-      table(c, {{"الرقم الترتيبي", "", 0.16}, {"الرقم الوطني", "", 0.28}, {"أسماء المتعلمين والمتعلمات", "", 0.56}}, x0, right, S.top + 28, S.rowH, S.rows, accent, {44, false, 1 + int(k) * S.rows});
+      table(c, {{"الرقم الترتيبي", "", 0.16}, {"الرقم الوطني", "", 0.28}, {"أسماء المتعلمين والمتعلمات", "", 0.56}}, x0, right, S.top + 28, S.rowH, S.rows, accent, {44, false, 1 + int(k) * S.rows, false});
     }
   } else if (t == "daftar-memos") {
     topStrip(c, w, accent);
@@ -715,15 +893,17 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
     // Coloured frame around the page, like the printed books' edges, with small stars on it.
     c.setFill(accent);
     c.fillRect(0, 0, w, h);
-    c.setFill(tint(accent, 0.28));
+    int n = 0;
     for (double x = 10; x < w; x += 20)
       for (double y : {10.0, h - 10}) {
-        star8(c, x, y, 3.4, M_PI / 8);
+        star8(c, x, y, 3.6, M_PI / 8);
+        c.setFill(n++ % 2 ? QString(GOLD_LIGHT) : tint(accent, 0.35));
         c.fill();
       }
     for (double y = 30; y < h - 20; y += 20)
       for (double x : {10.0, w - 10}) {
-        star8(c, x, y, 3.4, M_PI / 8);
+        star8(c, x, y, 3.6, M_PI / 8);
+        c.setFill(n++ % 2 ? QString(GOLD_LIGHT) : tint(accent, 0.35));
         c.fill();
       }
     c.setFill("#ffffff");
@@ -747,12 +927,9 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
     }
     c.stroke();
     // Header band and columns.
-    c.setFill(accent);
-    roundRect(c, L.x0, L.headTop, L.x1 - L.x0, L.headH + 8, 8);
+    gradientFill(c, L.headTop, L.headTop + L.headH, tint(accent, 0.06), deep(accent, 0.16));
+    topRounded(c, L.x0, L.headTop, L.x1 - L.x0, L.headH, 8);
     c.fill();
-    c.fillRect(L.x0, L.headTop + L.headH - 4, L.x1 - L.x0, 4);
-    c.setFill(tint(accent, 0.55));
-    c.fillRect(L.x0, L.headTop + L.headH - 3, L.x1 - L.x0, 3);
     for (const LessonCol& col : L.cols) {
       const double cx = (col.x0 + col.x1) / 2;
       const bool big = col.key == "activities";
@@ -761,7 +938,9 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
     }
     c.setStroke(accent);
     c.setLineWidth(1.4);
-    c.strokeRect(L.x0, L.headTop, L.x1 - L.x0, L.bodyBottom - L.headTop);
+    topRounded(c, L.x0, L.headTop, L.x1 - L.x0, L.bodyBottom - L.headTop, 8);
+    c.stroke();
+    line(c, L.x0, L.bodyTop, L.x1, L.bodyTop, GOLD, 1.6);
     // The notes strip: a slanted tab, then ruled lines.
     const double ty = L.bodyBottom + 20;
     c.setFill(accent);

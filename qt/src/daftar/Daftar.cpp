@@ -243,9 +243,19 @@ std::vector<ed::El> posterElements(const Meta& meta, double w, double h, const Q
   // The header, at the top right ("left": a line's start, the right in Arabic).
   const QString ink = QStringLiteral("#3b3226");
   double y = 51;
-  for (const QString& line : {meta.region, meta.directorate, meta.school}) {
-    if (line.trimmed().isEmpty()) continue;
-    const bool school = &line == &meta.school;
+  // Each with what it is ("الجهة : …"), unless it already says so.
+  struct Line {
+    QString label, value;
+    QStringList says;
+  };
+  for (const Line& l : {Line{QStringLiteral("الجهة"), meta.region, {QStringLiteral("جهة"), QStringLiteral("أكاديمية")}},
+                        Line{QStringLiteral("المديرية الإقليمية"), meta.directorate, {QStringLiteral("مديرية")}},
+                        Line{QStringLiteral("المؤسسة"), meta.school, {QStringLiteral("مؤسسة")}}}) {
+    const QString v = l.value.trimmed();
+    if (v.isEmpty()) continue;
+    const bool labelled = std::any_of(l.says.begin(), l.says.end(), [&](const QString& w) { return v.contains(w); });
+    const QString line = labelled ? v : l.label + QStringLiteral(" : ") + v;
+    const bool school = l.label == QStringLiteral("المؤسسة");
     put(318, y, 420, line, 13, school ? draw::shade(color, -0.3) : ink, draw::isRtl(line) ? "left" : "right");
     y += 22;
   }
