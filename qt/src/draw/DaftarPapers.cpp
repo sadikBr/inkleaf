@@ -516,7 +516,7 @@ struct TimetableBase {
 TimetableBase timetableBase(double w, double h, int gradeRows = 4) {
   TimetableBase T;
   T.m = M;
-  T.top = classesBottom(gradeRows) + 60;  // (the classes' table above it)
+  T.top = classesBottom(gradeRows) + 86;  // (the classes' table above it)
   T.bottom = h - 130;
   const double timeW = 58;
   const double right = w - M - timeW;
@@ -825,7 +825,7 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
     // The classes, by grade, then the week.
     heading(c, "الأقسام المسندة", "Classes", w, 62, accent);
     table(c, classTableCols(), M, w - M, CLASSES_TOP, CLASSES_ROW, gradeRows, accent, {32, false, 0});
-    heading(c, "استعمال الزمن", "Emploi du temps", w, classesBottom(gradeRows) + 26, accent);
+    heading(c, "استعمال الزمن", "Emploi du temps", w, classesBottom(gradeRows) + 50, accent);
     const TimetableBase L = timetableBase(w, h, gradeRows);
     gradientFill(c, L.top, L.top + L.headH, tint(accent, 0.06), deep(accent, 0.16));
     topRounded(c, L.m, L.top, w - 2 * L.m, L.headH, 8);
