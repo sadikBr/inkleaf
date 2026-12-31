@@ -221,3 +221,26 @@ TEST("daftar covers", "a daftar is offered the daftars' covers only, other noteb
   CHECK(forNotes.contains("classic") && forNotes.contains("waves"));
   CHECK(!forNotes.contains("hassan") && !forNotes.contains("zellige") && !forNotes.contains("nuit"));
 }
+
+TEST("daftar", "the timetable page's classes table has a row for each grade, and follows a new one") {
+  desk::Desk d;
+  DaftarApi api;
+  QVariantMap v = values("1/1, 1/2, 3/1");
+  v.remove("variant");
+  const QString id = api.create(v, QString()).value("id").toString();
+  if (id.isEmpty()) return;
+  auto timetable = [&] {
+    for (const QJsonValue& p : store::pages(id))
+      if (draw::timetableGrades(p.toObject()["template"].toString())) return p.toObject();
+    return QJsonObject();
+  };
+  CHECK_EQ(timetable()["template"].toString(), QString("daftar-timetable-g2"));
+  v["classes"] = "1/1, 1/2, 3/1, TC4";
+  api.update(id, v);
+  const QJsonObject t = timetable();
+  CHECK_EQ(t["template"].toString(), QString("daftar-timetable-g3"));
+  QStringList texts;
+  for (const ed::El& e : store::elements(t["id"].toString())) texts << e.text;
+  CHECK(texts.contains("الجذع المشترك"));
+  CHECK(texts.contains("1/1  ·  1/2"));
+}

@@ -51,7 +51,7 @@ struct TableLayout {
 };
 TableLayout holidaysLayout(double w, double h);
 /// The timetable page's table of the classes by grade: grade, its classes, how many.
-TableLayout classTableLayout(double w, double h);
+TableLayout classTableLayout(double w, double h, const QString& tmpl = QString());
 
 /// A lesson page's table (page coordinates): columns right to left (date,
 /// class, time, activities, sign) over a squared body of `rows` rows.
@@ -78,7 +78,12 @@ struct TimetableLayout {
   double yOf(const QString& hhmm) const;
   double k = 1, oy = 0, bodyTop = 0, bottom = 0, from = 8, to = 18;
 };
-TimetableLayout timetableLayout(double w, double h);
+/// (`tmpl`: the timetable page's template, which says how many grades its classes' table has.)
+TimetableLayout timetableLayout(double w, double h, const QString& tmpl = QString());
+/// A timetable page: the rows of its classes' table, a row per grade (0: not one).
+int timetableGrades(const QString& t);
+/// The timetable page for this many grades (1 to 6).
+QString timetableTemplate(int grades);
 /// A mark sheet's table (page coordinates): N°, Massar code, name, the marks, notes.
 TableLayout marksLayout(const QString& tmpl, double w, double h);
 /// The student list's two tables (right one first).

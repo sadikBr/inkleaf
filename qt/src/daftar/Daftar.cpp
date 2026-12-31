@@ -218,8 +218,10 @@ QString isoDate(const QDate& d) { return QString::number(d.year()) + "-" + pad(d
 
 // --- filling pages in ---------------------------------------------------------------------
 
-std::vector<ed::El> classTableElements(const Meta& meta, double w, double h, int z0) {
-  const draw::TableLayout T = draw::classTableLayout(w, h);
+QString timetableFor(const Meta& meta) { return draw::timetableTemplate(std::max<int>(1, int(classesByGrade(meta).size()))); }
+
+std::vector<ed::El> classTableElements(const Meta& meta, double w, double h, int z0, const QString& tmpl) {
+  const draw::TableLayout T = draw::classTableLayout(w, h, tmpl);
   std::vector<ed::El> out;
   auto groups = classesByGrade(meta);
   // (More grades than rows: the last row takes the rest.)
@@ -257,9 +259,9 @@ std::vector<ed::El> pageElements(const QString& tmpl, const Meta& meta, const QS
     const double size = std::max(8.5, std::min(13.0, (slot.w / std::max(1, int(value.size()))) * 1.9));
     out.push_back(valueBox(slot, value, jsRound(size * 2) / 2, double(out.size())));
   }
-  if (tmpl == "daftar-timetable") {
-    for (ed::El& e : classTableElements(meta, w, h, int(out.size()))) out.push_back(std::move(e));
-    for (ed::El& e : timetableElements(meta, w, h)) out.push_back(std::move(e));
+  if (draw::timetableGrades(tmpl)) {
+    for (ed::El& e : classTableElements(meta, w, h, int(out.size()), tmpl)) out.push_back(std::move(e));
+    for (ed::El& e : timetableElements(meta, w, h, tmpl)) out.push_back(std::move(e));
   }
   if (tmpl == "daftar-holidays")
     for (ed::El& e : holidayElements(meta, w, h, int(out.size()))) out.push_back(std::move(e));
@@ -274,8 +276,8 @@ void useFont(std::vector<ed::El>& els, const Meta& meta) {
     if (e.isTextish()) e.font = meta.font;
 }
 
-std::vector<ed::El> timetableElements(const Meta& meta, double w, double h) {
-  const draw::TimetableLayout L = draw::timetableLayout(w, h);
+std::vector<ed::El> timetableElements(const Meta& meta, double w, double h, const QString& tmpl) {
+  const draw::TimetableLayout L = draw::timetableLayout(w, h, tmpl);
   std::vector<ed::El> out;
   for (size_t i = 0; i < meta.timetable.size(); ++i) {
     const Lesson& l = meta.timetable[i];
@@ -664,12 +666,12 @@ std::optional<Range> termRange(const Meta& meta, const QString& term, const QDat
 }
 
 std::vector<int> classExportPages(const std::vector<PageInfo>& pages, const QString& cls, const std::optional<Range>& range) {
-  static const QStringList FRONT = {"daftar-title", "daftar-profile", "daftar-profile-2", "daftar-timetable"};
+  static const QStringList FRONT = {"daftar-title", "daftar-profile", "daftar-profile-2"};
   std::vector<int> out;
   for (int i = 0; i < int(pages.size()); ++i) {
     const PageInfo& p = pages[size_t(i)];
     bool keep = false;
-    if (FRONT.contains(p.tmpl) || p.tmpl.startsWith("cover")) keep = true;
+    if (FRONT.contains(p.tmpl) || draw::timetableGrades(p.tmpl) || p.tmpl.startsWith("cover")) keep = true;
     else if (p.section != cls) keep = false;
     else if (p.tmpl == "daftar-students") keep = true;
     else if (!draw::isLessonTemplate(p.tmpl)) keep = false;
@@ -773,7 +775,7 @@ QJsonObject createDaftar(const QString& title, const QString& folderId, const QS
   store::saveElements(titlePage["id"].toString(), pageElements("daftar-title", meta, QString(), titlePage["width"].toDouble(), titlePage["height"].toDouble()));
   int at = 2;
   auto add = [&](const QString& t, const QString& cls) { addFilledPage(nb, at++, t, meta, cls); };
-  for (const char* t : {"daftar-profile", "daftar-profile-2", "daftar-timetable", "daftar-holidays", "daftar-diagnostic"}) add(t, QString());
+  for (const QString& t : {QStringLiteral("daftar-profile"), QStringLiteral("daftar-profile-2"), timetableFor(meta), QStringLiteral("daftar-holidays"), QStringLiteral("daftar-diagnostic")}) add(t, QString());
   for (int i = 0; i < meta.classes.size(); ++i) {
     add("daftar-students", meta.classes[i]);
     for (int k = 0; k < LESSON_PAGES; ++k) add(draw::lessonTemplateFor(i), meta.classes[i]);
@@ -830,11 +832,17 @@ void updateDaftar(const QJsonObject& nb, const Meta& before, const Meta& meta) {
       if (now != tmpl) store::setPageTemplate(p["id"].toString(), now, p["paperColor"].toString("#ffffff"));
       tmpl = now;
     }
+    // The timetable page: a row for each grade there is now.
+    if (draw::timetableGrades(tmpl)) {
+      const QString now = timetableFor(meta);
+      if (now != tmpl) store::setPageTemplate(p["id"].toString(), now, p["paperColor"].toString("#ffffff"));
+      tmpl = now;
+    }
     std::vector<ed::El> keep;
     for (ed::El& e : store::elements(p["id"].toString())) {
       if (e.isTextish() && e.role == QStringLiteral("daftar-field")) continue;
       // Timetable notes made before they were marked.
-      if (tmpl == "daftar-timetable" && e.kind == ed::Kind::Sticky && oldNote.contains(e.text)) continue;
+      if (draw::timetableGrades(tmpl) && e.kind == ed::Kind::Sticky && oldNote.contains(e.text)) continue;
       if (isCover && e.kind == ed::Kind::Text && e.role == QStringLiteral("cover-date") && !meta.year.isEmpty()) e.text = meta.year;
       // A changed font: the names and lesson entries the daftar wrote take it too.
       if (before.font != meta.font && e.isTextish() && (e.role == QStringLiteral("daftar-student") || e.role == QStringLiteral("daftar-session"))) e.font = meta.font;
@@ -847,7 +855,7 @@ void updateDaftar(const QJsonObject& nb, const Meta& before, const Meta& meta) {
     std::vector<ed::El> all;
     for (size_t k = 0; k < fresh.size(); ++k) {
       ed::El e = fresh[k];
-      if (!(tmpl == "daftar-timetable" && e.kind == ed::Kind::Sticky)) e.z = z0 + double(k);
+      if (!(draw::timetableGrades(tmpl) && e.kind == ed::Kind::Sticky)) e.z = z0 + double(k);
       all.push_back(std::move(e));
     }
     for (ed::El& e : keep) all.push_back(std::move(e));

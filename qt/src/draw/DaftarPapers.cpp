@@ -494,6 +494,17 @@ struct Day {
   QString ar, fr;
   double x0, x1;
 };
+// The timetable page's table of the classes by grade: a row per grade, as
+// many as the template says ("daftar-timetable-g3"; earlier pages: 4).
+constexpr double CLASSES_TOP = 92, CLASSES_ROW = 28;
+constexpr int MAX_GRADE_ROWS = 6;
+/// The foot of the classes' table (the timetable's heading and grid follow it).
+double classesBottom(int rows) { return CLASSES_TOP + 32 + rows * CLASSES_ROW; }
+const std::vector<Col>& classTableCols() {
+  static const std::vector<Col> c = {{"المستوى", "Niveau", 0.25}, {"الأقسام", "Classes", 0.61}, {"عدد الأقسام", "Nombre", 0.14}};
+  return c;
+}
+
 struct TimetableBase {
   double m, top, bottom, timeX0, timeX1, headH, bodyTop, from, to;
   std::vector<Day> days;
@@ -502,10 +513,10 @@ struct TimetableBase {
     return bodyTop + ((t - from) / (to - from)) * (bottom - bodyTop);
   }
 };
-TimetableBase timetableBase(double w, double h) {
+TimetableBase timetableBase(double w, double h, int gradeRows = 4) {
   TimetableBase T;
   T.m = M;
-  T.top = 296;  // (the classes' table above it)
+  T.top = classesBottom(gradeRows) + 60;  // (the classes' table above it)
   T.bottom = h - 130;
   const double timeW = 58;
   const double right = w - M - timeW;
@@ -519,14 +530,6 @@ TimetableBase timetableBase(double w, double h) {
   T.timeX1 = w - M;
   for (int i = 0; i < 6; ++i) T.days.push_back({QString::fromUtf8(days[i].first), days[i].second, right - (i + 1) * colW, right - i * colW});
   return T;
-}
-
-// The timetable page's table of the classes by grade.
-constexpr double CLASSES_TOP = 92, CLASSES_ROW = 28;
-constexpr int CLASSES_ROWS = 4;
-const std::vector<Col>& classTableCols() {
-  static const std::vector<Col> c = {{"المستوى", "Niveau", 0.25}, {"الأقسام", "Classes", 0.61}, {"عدد الأقسام", "Nombre", 0.14}};
-  return c;
 }
 
 struct ProfileSection {
@@ -817,13 +820,13 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
           {{"الرقم الترتيبي", "N°", 0.1}, {"المؤسسات السابقة", "Établissements", 0.24}, {"المديرية", "Direction", 0.15}, {"الأكاديمية", "Académie", 0.16}, {"من ... إلى", "Du … au", 0.2},
            {"تعيين أو تكليف", "Affectation", 0.15}},
           M, w - M, 574, 32, 13, accent, {44, true, 1});
-  } else if (t == "daftar-timetable") {
+  } else if (const int gradeRows = timetableGrades(t)) {
     topStrip(c, w, accent);
     // The classes, by grade, then the week.
     heading(c, "الأقسام المسندة", "Classes", w, 62, accent);
-    table(c, classTableCols(), M, w - M, CLASSES_TOP, CLASSES_ROW, CLASSES_ROWS, accent, {32, false, 0});
-    heading(c, "استعمال الزمن", "Emploi du temps", w, 262, accent);
-    const TimetableBase L = timetableBase(w, h);
+    table(c, classTableCols(), M, w - M, CLASSES_TOP, CLASSES_ROW, gradeRows, accent, {32, false, 0});
+    heading(c, "استعمال الزمن", "Emploi du temps", w, classesBottom(gradeRows) + 26, accent);
+    const TimetableBase L = timetableBase(w, h, gradeRows);
     gradientFill(c, L.top, L.top + L.headH, tint(accent, 0.06), deep(accent, 0.16));
     topRounded(c, L.m, L.top, w - 2 * L.m, L.headH, 8);
     c.fill();
@@ -979,7 +982,15 @@ int marksTerm(const QString& t) {
 QString marksTemplate(int term, int tests, bool activities, bool average) {
   return QStringLiteral("daftar-marks-s%1-%2%3%4").arg(term).arg(std::clamp(tests, 1, 4)).arg(activities ? "a" : "").arg(average ? "m" : "");
 }
-bool isDaftarTemplate(const QString& t) { return isLessonTemplate(t) || isMarksTemplate(t) || DAFTAR_PAGES.contains(t); }
+bool isDaftarTemplate(const QString& t) { return isLessonTemplate(t) || isMarksTemplate(t) || DAFTAR_PAGES.contains(t) || timetableGrades(t); }
+
+int timetableGrades(const QString& t) {
+  if (t == QLatin1String("daftar-timetable")) return 4;
+  static const QRegularExpression re(QStringLiteral("^daftar-timetable-g([1-6])$"));
+  const auto m = re.match(t);
+  return m.hasMatch() ? m.captured(1).toInt() : 0;
+}
+QString timetableTemplate(int grades) { return QStringLiteral("daftar-timetable-g%1").arg(std::clamp(grades, 1, MAX_GRADE_ROWS)); }
 QString lessonTemplateFor(int i) { return LESSON_TEMPLATES[((i % 6) + 6) % 6]; }
 
 void drawDaftarPage(Canvas& c, const QString& tmpl, double w, double h, const QString& paper) {
@@ -1015,7 +1026,10 @@ std::vector<std::pair<QString, Slot>> daftarSlotList(const QString& tmpl, double
   return out;
 }
 
-TableLayout classTableLayout(double w, double h) { return scaleTable({columns(classTableCols(), M, A4W - M), CLASSES_TOP + 32, CLASSES_ROW, CLASSES_ROWS}, w, h); }
+TableLayout classTableLayout(double w, double h, const QString& tmpl) {
+  const int rows = timetableGrades(tmpl) ? timetableGrades(tmpl) : 4;
+  return scaleTable({columns(classTableCols(), M, A4W - M), CLASSES_TOP + 32, CLASSES_ROW, rows}, w, h);
+}
 
 TableLayout holidaysLayout(double w, double h) {
   const HolidaysBase Hb = holidaysBase(A4W, A4H);
@@ -1052,8 +1066,8 @@ double TimetableLayout::yOf(const QString& hhmm) const {
   return oy + (bodyTop + ((t - from) / (to - from)) * (bottom - bodyTop)) * k;
 }
 
-TimetableLayout timetableLayout(double w, double h) {
-  const TimetableBase T = timetableBase(A4W, A4H);
+TimetableLayout timetableLayout(double w, double h, const QString& tmpl) {
+  const TimetableBase T = timetableBase(A4W, A4H, timetableGrades(tmpl) ? timetableGrades(tmpl) : 4);
   const Fit f = fit(w, h);
   TimetableLayout out;
   for (int i = 0; i < int(T.days.size()); ++i) out.days.push_back({i + 1, f.ox + T.days[i].x0 * f.k, f.ox + T.days[i].x1 * f.k});

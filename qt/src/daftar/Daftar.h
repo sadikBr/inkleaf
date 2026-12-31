@@ -94,9 +94,11 @@ void useFont(std::vector<ed::El>& els, const Meta& meta);
 /// Text boxes for a page's filled-in values (school, class, year…), with the timetable's notes and the holiday list on theirs.
 std::vector<ed::El> pageElements(const QString& tmpl, const Meta& meta, const QString& cls, double w, double h);
 /// A sticky note per lesson on the timetable page, coloured by class.
-std::vector<ed::El> timetableElements(const Meta& meta, double w, double h);
+std::vector<ed::El> timetableElements(const Meta& meta, double w, double h, const QString& tmpl = QString());
 /// The timetable page's classes by grade: each grade's name, its classes and how many.
-std::vector<ed::El> classTableElements(const Meta& meta, double w, double h, int z0 = 0);
+std::vector<ed::El> classTableElements(const Meta& meta, double w, double h, int z0 = 0, const QString& tmpl = QString());
+/// The timetable page a daftar's grades need (its classes' table, a row per grade).
+QString timetableFor(const Meta& meta);
 /// The cover's details under its title: school, subject, teacher and classes.
 /// (`tmpl`, `color`: the cover page's design and colour, which decide where the details go.)
 std::vector<ed::El> coverElements(const Meta& meta, double w, double h, const QString& tmpl = QString(), const QString& color = QString());

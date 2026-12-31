@@ -314,8 +314,13 @@ fn is_marks_template(t: &str) -> bool {
     matches!(&rest[3..], "" | "a" | "m" | "am")
 }
 
+/// A daftar's timetable page with its classes' table of 1 to 6 grades: "daftar-timetable-g<n>".
+fn is_timetable_template(t: &str) -> bool {
+    matches!(t.strip_prefix("daftar-timetable-g"), Some("1" | "2" | "3" | "4" | "5" | "6"))
+}
+
 fn validate_template(t: &str) -> AppResult<()> {
-    if TEMPLATES.contains(&t) || is_marks_template(t) {
+    if TEMPLATES.contains(&t) || is_marks_template(t) || is_timetable_template(t) {
         Ok(())
     } else {
         Err(AppError::Invalid(format!("unknown page template '{t}'")))
@@ -2653,6 +2658,16 @@ fn get_page(conn: &Connection, id: &str) -> AppResult<Page> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn timetable_pages_are_known_templates() {
+        for t in ["daftar-timetable", "daftar-timetable-g1", "daftar-timetable-g6"] {
+            assert!(validate_template(t).is_ok(), "{t}");
+        }
+        for t in ["daftar-timetable-g0", "daftar-timetable-g7", "daftar-timetable-g", "daftar-timetable-g12"] {
+            assert!(validate_template(t).is_err(), "{t}");
+        }
+    }
 
     #[test]
     fn mark_sheets_are_known_templates() {
