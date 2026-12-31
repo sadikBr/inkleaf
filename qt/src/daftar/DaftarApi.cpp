@@ -62,6 +62,9 @@ daftar::Meta metaFrom(const DaftarApi& api, const QVariantMap& r) {
   const QJsonObject colors = QJsonDocument::fromJson(r.value("classColors").toString().toUtf8()).object();
   for (auto it = colors.begin(); it != colors.end(); ++it)
     if (m.classes.contains(it.key()) && hex.match(it.value().toString()).hasMatch()) m.classColors[it.key()] = it.value().toString().toLower();
+  const QJsonObject grades = QJsonDocument::fromJson(r.value("grades").toString().toUtf8()).object();
+  for (auto it = grades.begin(); it != grades.end(); ++it)
+    if (m.classes.contains(it.key()) && !daftar::gradeName(it.value().toString()).isEmpty()) m.grades[it.key()] = it.value().toString();
   return m;
 }
 
@@ -72,6 +75,14 @@ QVariantList DaftarApi::days() const {
   for (const auto& d : daftar::days()) out << QVariantMap{{"ar", d.ar}, {"fr", d.fr}};
   return out;
 }
+
+QVariantList DaftarApi::grades() const {
+  QVariantList out;
+  for (const auto& g : daftar::grades()) out << QVariantMap{{"id", g.id}, {"ar", g.ar}, {"fr", g.fr}};
+  return out;
+}
+
+QString DaftarApi::guessGrade(const QString& cls) const { return daftar::guessGrade(cls); }
 
 QVariantList DaftarApi::outlines() const {
   QVariantList out;
@@ -118,6 +129,7 @@ QVariantMap DaftarApi::formValues(const QVariant& meta, const QString& title) co
           {"timetable", compact(tt)},
           {"holidays", compact(hs)},
           {"classColors", m ? QString::fromUtf8(QJsonDocument(m->classColors).toJson(QJsonDocument::Compact)) : QStringLiteral("{}")},
+          {"grades", m ? QString::fromUtf8(QJsonDocument(m->grades).toJson(QJsonDocument::Compact)) : QStringLiteral("{}")},
           {"variant", m ? m->variant : QString()},
           {"tests", m ? m->tests : 3},
           {"activities", m ? m->activities : true},

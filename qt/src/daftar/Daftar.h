@@ -38,6 +38,10 @@ struct Meta {
   std::vector<Holiday> holidays;
   /// Colours chosen for classes ({ class: "#rrggbb" }); the others take the palette's.
   QJsonObject classColors;
+  /// Each class's grade ({ class: grade id, see grades() }); the others' are guessed from their names.
+  QJsonObject grades;
+  /// A class's grade id ("" when neither chosen nor guessed).
+  QString gradeOf(const QString& cls) const;
   /// "" for a daftar annossous; "tankiit" for a daftar tankiit (دفتر التنقيط, a mark book).
   QString variant;
   /// A daftar tankiit's columns, as the teacher chose them: tests (فروض) a term,
@@ -68,6 +72,18 @@ const std::vector<DayName>& days();
 
 /// A notebook's daftar details (its `meta` JSON), or none when it isn't a daftar.
 std::optional<Meta> parseDaftar(const QJsonValue& notebookMeta);
+
+/// The grades a teacher can have classes in: primary, collège, lycée.
+struct Grade {
+  QString id, ar, fr;
+};
+const std::vector<Grade>& grades();
+/// A grade's Arabic name ("" for an unknown id).
+QString gradeName(const QString& id);
+/// The grade a class's name says, if it does ("1APIC" → 1ac, "TC2" → tc, "2BAC-PC" → 2bac…).
+QString guessGrade(const QString& cls);
+/// The classes by grade, in the grades' order (those of no grade last, with an empty id).
+std::vector<std::pair<QString, QStringList>> classesByGrade(const Meta& meta);
 /// The school year a date falls in, e.g. "2026-2027" (years start in September).
 QString schoolYear(const QDate& d = today());
 QString isoDate(const QDate& d);
@@ -79,6 +95,8 @@ void useFont(std::vector<ed::El>& els, const Meta& meta);
 std::vector<ed::El> pageElements(const QString& tmpl, const Meta& meta, const QString& cls, double w, double h);
 /// A sticky note per lesson on the timetable page, coloured by class.
 std::vector<ed::El> timetableElements(const Meta& meta, double w, double h);
+/// The timetable page's classes by grade: each grade's name, its classes and how many.
+std::vector<ed::El> classTableElements(const Meta& meta, double w, double h, int z0 = 0);
 /// The cover's details under its title: school, subject, teacher and classes.
 /// (`tmpl`, `color`: the cover page's design and colour, which decide where the details go.)
 std::vector<ed::El> coverElements(const Meta& meta, double w, double h, const QString& tmpl = QString(), const QString& color = QString());

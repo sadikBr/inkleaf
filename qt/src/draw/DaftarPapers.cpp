@@ -505,7 +505,7 @@ struct TimetableBase {
 TimetableBase timetableBase(double w, double h) {
   TimetableBase T;
   T.m = M;
-  T.top = 150;
+  T.top = 296;  // (the classes' table above it)
   T.bottom = h - 130;
   const double timeW = 58;
   const double right = w - M - timeW;
@@ -519,6 +519,14 @@ TimetableBase timetableBase(double w, double h) {
   T.timeX1 = w - M;
   for (int i = 0; i < 6; ++i) T.days.push_back({QString::fromUtf8(days[i].first), days[i].second, right - (i + 1) * colW, right - i * colW});
   return T;
+}
+
+// The timetable page's table of the classes by grade.
+constexpr double CLASSES_TOP = 92, CLASSES_ROW = 28;
+constexpr int CLASSES_ROWS = 4;
+const std::vector<Col>& classTableCols() {
+  static const std::vector<Col> c = {{"المستوى", "Niveau", 0.25}, {"الأقسام", "Classes", 0.61}, {"عدد الأقسام", "Nombre", 0.14}};
+  return c;
 }
 
 struct ProfileSection {
@@ -740,11 +748,10 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
     for (double x : {78.0, w - 78}) rosette(c, x, 818, 9, accent);
     cornerVine(c, 70, h - 72, -1, accent);
     cornerVine(c, w - 70, h - 72, 1, accent);
-    out["school"] = field(c, "المؤسسة", w - 70, mid + 20, 860);
-    out["teacher"] = field(c, "الأستاذ(ة)", mid - 20, 70, 860);
-    out["classes"] = field(c, "القسم", w - 70, mid + 20, 912);
-    out["payroll"] = field(c, "رقم التأجير", mid - 20, 70, 912);
-    out["year"] = field(c, "الموسم الدراسي", mid + 150, mid - 150, 970);
+    out["school"] = field(c, "المؤسسة", w - 76, mid + 20, 880);
+    out["teacher"] = field(c, "الأستاذ(ة)", mid - 20, 76, 880);
+    out["payroll"] = field(c, "رقم التأجير", w - 76, mid + 20, 948);
+    out["year"] = field(c, "الموسم الدراسي", mid - 20, 76, 948);
   } else if (const auto m = marksSpec(t)) {
     // A term's marks for one class: the details, then the table (handwritten).
     topStrip(c, w, accent);
@@ -812,7 +819,10 @@ SlotMap drawPage(Canvas& c, const QString& t, double w, double h) {
           M, w - M, 574, 32, 13, accent, {44, true, 1});
   } else if (t == "daftar-timetable") {
     topStrip(c, w, accent);
-    heading(c, "استعمال الزمن", "Emploi du temps", w, 86, accent);
+    // The classes, by grade, then the week.
+    heading(c, "الأقسام المسندة", "Classes", w, 62, accent);
+    table(c, classTableCols(), M, w - M, CLASSES_TOP, CLASSES_ROW, CLASSES_ROWS, accent, {32, false, 0});
+    heading(c, "استعمال الزمن", "Emploi du temps", w, 262, accent);
     const TimetableBase L = timetableBase(w, h);
     gradientFill(c, L.top, L.top + L.headH, tint(accent, 0.06), deep(accent, 0.16));
     topRounded(c, L.m, L.top, w - 2 * L.m, L.headH, 8);
@@ -1004,6 +1014,8 @@ std::vector<std::pair<QString, Slot>> daftarSlotList(const QString& tmpl, double
   }
   return out;
 }
+
+TableLayout classTableLayout(double w, double h) { return scaleTable({columns(classTableCols(), M, A4W - M), CLASSES_TOP + 32, CLASSES_ROW, CLASSES_ROWS}, w, h); }
 
 TableLayout holidaysLayout(double w, double h) {
   const HolidaysBase Hb = holidaysBase(A4W, A4H);

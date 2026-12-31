@@ -50,6 +50,8 @@ struct TableLayout {
   int rows;
 };
 TableLayout holidaysLayout(double w, double h);
+/// The timetable page's table of the classes by grade: grade, its classes, how many.
+TableLayout classTableLayout(double w, double h);
 
 /// A lesson page's table (page coordinates): columns right to left (date,
 /// class, time, activities, sign) over a squared body of `rows` rows.

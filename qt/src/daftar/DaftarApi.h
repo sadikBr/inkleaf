@@ -17,6 +17,9 @@ public:
 
   /// The day names, Sunday first: [{ar, fr}].
   Q_INVOKABLE QVariantList days() const;
+  /// The grades a class can be in ({ id, ar, fr }), and the one a class's name says ("" if none).
+  Q_INVOKABLE QVariantList grades() const;
+  Q_INVOKABLE QString guessGrade(const QString& cls) const;
   /// The built-in lesson outlines: [{name, lines}].
   Q_INVOKABLE QVariantList outlines() const;
   /// A notebook's daftar details, or null when it isn't a daftar.

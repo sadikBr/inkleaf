@@ -86,7 +86,11 @@ TEST("daftar", "each class gets a lesson colour") {
 
 TEST("daftar", "pages are filled in with the details they ask for") {
   const QStringList title = texts(pageElements("daftar-title", meta(), {}, W, H));
-  for (const char* v : {"الرباط سلا القنيطرة", "تمارة الصخيرات", "ماء العينين", "لبنى أرسلان", "3/6 - 3/7", "2320866", "2026-2027"}) CHECK(title.contains(QString::fromUtf8(v)));
+  for (const char* v : {"الرباط سلا القنيطرة", "تمارة الصخيرات", "ماء العينين", "لبنى أرسلان", "اللغة العربية", "2320866", "2026-2027"}) CHECK(title.contains(QString::fromUtf8(v)));
+  // (The classes aren't on it: they're on the timetable page, by grade.)
+  CHECK(!title.contains("3/6 - 3/7"));
+  const QStringList week = texts(pageElements("daftar-timetable", meta(), {}, W, H));
+  for (const char* v : {"الثالثة إعدادي", "3/6  ·  3/7", "2"}) CHECK(week.contains(QString::fromUtf8(v)));
   CHECK_EQ(texts(pageElements("daftar", meta(), "3/6", W, H)), (QStringList{"اللغة العربية", "3/6"}));
   CHECK_EQ(texts(pageElements("daftar-students", meta(), "3/7", W, H)), (QStringList{"3/7", "3/7"}));
   const QStringList profile = texts(pageElements("daftar-profile", meta(), {}, W, H));
@@ -193,4 +197,20 @@ TEST("daftar", "a class export keeps the front pages, its list and its lessons i
   CHECK(classExportPages(pages, "3/6", termRange(meta(), "year")) == (std::vector<int>{0, 1, 2, 3}));
   CHECK(classExportPages(pages, "3/6", termRange(meta(), "s1")) == (std::vector<int>{0, 1, 2}));
   CHECK(classExportPages(pages, "3/6", termRange(meta(), "s2")) == (std::vector<int>{0, 1, 3}));
+}
+
+TEST("daftar", "classes by grade: as chosen, else as their names say") {
+  Meta m;
+  m.classes = {"1APIC-1", "TC2", "2BAC-PC", "3/6", "Groupe A", "1/3"};
+  m.grades = QJsonObject{{"Groupe A", "p5"}, {"1/3", "nonsense"}};
+  CHECK_EQ(m.gradeOf("1APIC-1"), QString("1ac"));
+  CHECK_EQ(m.gradeOf("TC2"), QString("tc"));
+  CHECK_EQ(m.gradeOf("2BAC-PC"), QString("2bac"));
+  CHECK_EQ(m.gradeOf("3/6"), QString("3ac"));
+  CHECK_EQ(m.gradeOf("Groupe A"), QString("p5"));
+  CHECK_EQ(m.gradeOf("1/3"), QString("1ac"));  // (an unknown grade: guessed)
+  const auto groups = classesByGrade(m);
+  QStringList order;
+  for (const auto& [g, cs] : groups) order << g + ":" + cs.join(",");
+  CHECK_EQ(order, (QStringList{"p5:Groupe A", "1ac:1APIC-1,1/3", "3ac:3/6", "tc:TC2", "2bac:2BAC-PC"}));
 }

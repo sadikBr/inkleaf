@@ -68,6 +68,20 @@ Popup {
     /// The mark sheet as chosen (its first term), for the preview.
     readonly property string marksTemplate: "daftar-marks-s1-" + tests + (activities ? "a" : "") + (average ? "m" : "")
     readonly property var names: classes.map(c => c.name)
+    // --- grades: the one classes are being added to, the list, the classes by grade
+    readonly property var gradeList: DaftarApi.grades()
+    property string pickGrade: "1ac"
+    function gradeLabel(id) { const g = gradeList.find(x => x.id === id); return g ? g.ar : "أقسام أخرى" }
+    function gradeFr(id) { const g = gradeList.find(x => x.id === id); return g ? g.fr : "Other classes" }
+    readonly property var gradeGroups: {
+        const out = []
+        for (const id of gradeList.map(g => g.id).concat([""])) {
+            const items = classes.map((c, i) => ({ c: c, i: i })).filter(x => (x.c.grade || "") === id)
+            if (items.length) out.push({ id: id, items: items })
+        }
+        return out
+    }
+    function setGrade(i, id) { const list = classes.slice(); list[i] = Object.assign({}, list[i], { grade: id }); classes = list }
     function colorOf(cls) { if (chosen[cls]) return chosen[cls]; const i = names.indexOf(cls); return classPalette[(i < 0 ? 7 : i) % 8] }
     function setColor(cls, c) { const n = Object.assign({}, chosen); n[cls] = c; chosen = n }
     function parseMap(s) { try { const x = JSON.parse(s || "{}"); return x && typeof x === "object" && !Array.isArray(x) ? x : {} } catch (e) { return {} } }
@@ -82,7 +96,9 @@ Popup {
         activities = values.activities !== false
         average = values.average !== false
         writeFont = values.font || "sans"
-        classes = DaftarApi.parseClasses(values.classes || "").map(n => ({ name: n, orig: fresh ? "" : n }))
+        const chosenGrades = parseMap(values.grades)
+        classes = DaftarApi.parseClasses(values.classes || "").map(n => ({ name: n, orig: fresh ? "" : n, grade: chosenGrades[n] || DaftarApi.guessGrade(n) }))
+        pickGrade = (classes.find(c => c.grade) || { grade: "1ac" }).grade
         lessons = parse(values.timetable)
         holidays = parse(values.holidays)
         chosen = parseMap(values.classColors)
@@ -102,7 +118,7 @@ Popup {
     function addClasses(text) {
         const fresh = DaftarApi.parseClasses(text).filter(n => names.indexOf(n) < 0)
         if (!fresh.length) return false
-        classes = classes.concat(fresh.map(n => ({ name: n, orig: "" })))
+        classes = classes.concat(fresh.map(n => ({ name: n, orig: "", grade: pickGrade })))
         if (!brush) brush = fresh[0]
         return true
     }
@@ -180,7 +196,12 @@ Popup {
     function values() {
         const renames = {}
         for (const c of classes) if (c.orig && c.orig !== c.name) renames[c.orig] = c.name
-        return Object.assign({}, v, { classes: names.join(", "), timetable: JSON.stringify(lessons), holidays: JSON.stringify(holidays.filter(h => h.name || h.from)), cover: cover, design: design, renames: JSON.stringify(renames), classColors: JSON.stringify(chosen),
+        const grades = {}
+        for (const c of classes) if (c.grade) grades[c.name] = c.grade
+        // (A new daftar's classes in the grades' order: its pages follow it.)
+        const order = id => { const k = gradeList.findIndex(g => g.id === id); return k < 0 ? 99 : k }
+        const ordered = isNew ? classes.map((c, i) => ({ c: c, i: i })).sort((a, b) => order(a.c.grade) - order(b.c.grade) || a.i - b.i).map(x => x.c.name) : names
+        return Object.assign({}, v, { classes: ordered.join(", "), grades: JSON.stringify(grades), timetable: JSON.stringify(lessons), holidays: JSON.stringify(holidays.filter(h => h.name || h.from)), cover: cover, design: design, renames: JSON.stringify(renames), classColors: JSON.stringify(chosen),
                                      variant: variant, tests: tests, activities: activities, average: average, font: writeFont })
     }
     function next() {
@@ -393,89 +414,161 @@ Popup {
                     x: 24; y: 20
                     width: parent.width - 48
                     spacing: 14
-                    Both { ar: "أضف الأقسام التي تدرسها"; fr: "Add the classes you teach. Each gets its own pages, student list and colour." }
+                    Both { ar: "اختر المستوى، ثم أضف أقسامه"; fr: "Choose a grade, then add its classes; then the next grade. Each class gets its own pages, student list and colour." }
+                    // The grades, by cycle.
+                    Repeater {
+                        model: [{ ar: "الابتدائي", fr: "Primary", ids: ["p1", "p2", "p3", "p4", "p5", "p6"] },
+                                { ar: "الإعدادي", fr: "Collège", ids: ["1ac", "2ac", "3ac"] },
+                                { ar: "الثانوي التأهيلي", fr: "Lycée", ids: ["tc", "1bac", "2bac"] }]
+                        delegate: RowLayout {
+                            id: cycle
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 10
+                            Label { Layout.preferredWidth: 96; text: cycle.modelData.ar; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.muted; horizontalAlignment: Text.AlignRight }
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 6
+                                Repeater {
+                                    model: cycle.modelData.ids
+                                    delegate: AbstractButton {
+                                        id: gb
+                                        required property string modelData
+                                        readonly property bool on: root.pickGrade === modelData
+                                        readonly property int count: root.classes.filter(c => c.grade === gb.modelData).length
+                                        height: 34
+                                        width: gbRow.implicitWidth + 22
+                                        hoverEnabled: true
+                                        onClicked: { root.pickGrade = gb.modelData; classInput.forceActiveFocus() }
+                                        background: Square { color: gb.on ? Theme.accent : gb.hovered ? Theme.surface2 : Theme.surface; border.width: 1; border.color: gb.on ? Theme.accent : Theme.border }
+                                        contentItem: Item {
+                                            Row {
+                                                id: gbRow
+                                                anchors.centerIn: parent
+                                                spacing: 6
+                                                Label { text: root.gradeLabel(gb.modelData); font.pixelSize: 13; font.weight: Font.DemiBold; color: gb.on ? Theme.accentContrast : Theme.text }
+                                                Label { visible: gb.count > 0; text: String(gb.count); font.pixelSize: 11; font.weight: Font.Bold; color: gb.on ? Theme.accentContrast : Theme.accent; anchors.verticalCenter: parent.verticalCenter }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Both { Layout.topMargin: 4; ar: "أقسام " + root.gradeLabel(root.pickGrade); fr: "Classes of " + root.gradeFr(root.pickGrade) }
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 8
                         UiField {
                             id: classInput
                             Layout.fillWidth: true
-                            placeholderText: "3/6, 3/7, 2APIC-1 …"
+                            placeholderText: "1/1, 1/2, 1/3 …"
                             onAccepted: if (root.addClasses(text)) text = ""
                         }
                         UiButton { text: "إضافة · Add"; iconName: "plus"; kind: "primary"; enabled: classInput.text.trim().length > 0; onClicked: { if (root.addClasses(classInput.text)) classInput.text = ""; classInput.forceActiveFocus() } }
                     }
-                    Flow {
-                        Layout.fillWidth: true
-                        spacing: 8
-                        Repeater {
-                            model: root.classes
-                            delegate: Square {
-                                id: chip
-                                required property var modelData
-                                required property int index
-                                property bool editing: false
-                                height: 40
-                                width: chipRow.implicitWidth + 16
-                                color: Theme.surface
-                                border.color: Theme.border
-                                RowLayout {
-                                    id: chipRow
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    x: 10
+                    // The classes, by grade (tap a grade's name to add more to it).
+                    Repeater {
+                        model: root.gradeGroups
+                        delegate: ColumnLayout {
+                            id: grp
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 6
+                            Item {
+                                implicitWidth: grpHead.implicitWidth; implicitHeight: grpHead.implicitHeight
+                                Row {
+                                    id: grpHead
                                     spacing: 8
-                                    // Its colour: tap to choose another.
-                                    AbstractButton {
-                                        id: colorBtn
-                                        implicitWidth: 22; implicitHeight: 22
-                                        hoverEnabled: true
-                                        ToolTip.visible: hovered
-                                        ToolTip.delay: 400
-                                        ToolTip.text: "Colour of " + chip.modelData.name
-                                        onClicked: classColorPop.pick(colorBtn, chip.modelData.name)
-                                        contentItem: Item {
-                                            Rectangle {
-                                                antialiasing: true
-                                                anchors.centerIn: parent
-                                                width: colorBtn.hovered ? 20 : 16; height: width
-                                                radius: Theme.swatchRadius(width)
-                                                color: root.colorOf(chip.modelData.name)
-                                                border.color: Theme.dark ? Qt.rgba(1, 1, 1, 0.2) : Qt.rgba(0, 0, 0, 0.15)
-                                                Behavior on width { NumberAnimation { duration: 100 } }
+                                    Label { text: root.gradeLabel(grp.modelData.id); font.pixelSize: 14; font.weight: Font.DemiBold; color: grp.modelData.id === root.pickGrade ? Theme.accent : Theme.text }
+                                    Label { anchors.verticalCenter: parent.verticalCenter; text: root.gradeFr(grp.modelData.id); font.pixelSize: 11; color: Theme.muted }
+                                }
+                                MouseArea { anchors.fill: parent; enabled: !!grp.modelData.id; cursorShape: Qt.PointingHandCursor; onClicked: root.pickGrade = grp.modelData.id }
+                            }
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Repeater {
+                                    model: grp.modelData.items
+                                    delegate: Square {
+                                        id: chip
+                                        required property var modelData
+                                        property bool editing: false
+                                        height: 40
+                                        width: chipRow.implicitWidth + 16
+                                        color: Theme.surface
+                                        border.color: Theme.border
+                                        RowLayout {
+                                            id: chipRow
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            x: 10
+                                            spacing: 8
+                                            // Its colour: tap to choose another.
+                                            AbstractButton {
+                                                id: colorBtn
+                                                implicitWidth: 22; implicitHeight: 22
+                                                hoverEnabled: true
+                                                ToolTip.visible: hovered
+                                                ToolTip.delay: 400
+                                                ToolTip.text: "Colour of " + chip.modelData.c.name
+                                                onClicked: classColorPop.pick(colorBtn, chip.modelData.c.name)
+                                                contentItem: Item {
+                                                    Rectangle {
+                                                        antialiasing: true
+                                                        anchors.centerIn: parent
+                                                        width: colorBtn.hovered ? 20 : 16; height: width
+                                                        radius: Theme.swatchRadius(width)
+                                                        color: root.colorOf(chip.modelData.c.name)
+                                                        border.color: Theme.dark ? Qt.rgba(1, 1, 1, 0.2) : Qt.rgba(0, 0, 0, 0.15)
+                                                        Behavior on width { NumberAnimation { duration: 100 } }
+                                                    }
+                                                }
+                                            }
+                                            Label {
+                                                visible: !chip.editing
+                                                text: chip.modelData.c.name
+                                                font.pixelSize: 14; font.weight: Font.DemiBold; color: Theme.text
+                                                MouseArea { anchors.fill: parent; onClicked: { chip.editing = true; renameField.text = chip.modelData.c.name; renameField.forceActiveFocus(); renameField.selectAll() } }
+                                                HoverHandler { cursorShape: Qt.IBeamCursor }
+                                            }
+                                            TextField {
+                                                id: renameField
+                                                visible: chip.editing
+                                                Layout.preferredWidth: Math.max(70, contentWidth + 20)
+                                                font.pixelSize: 14
+                                                color: Theme.text
+                                                background: Rectangle { radius: 5; color: Theme.surface2; border.color: Theme.accent }
+                                                onAccepted: { root.renameClass(chip.modelData.i, text); chip.editing = false }
+                                                onActiveFocusChanged: if (!activeFocus && chip.editing) { root.renameClass(chip.modelData.i, text); chip.editing = false }
+                                            }
+                                            Label {
+                                                visible: !chip.editing && !!chip.modelData.c.orig && chip.modelData.c.orig !== chip.modelData.c.name
+                                                text: "← " + chip.modelData.c.orig
+                                                font.pixelSize: 11; color: Theme.muted
+                                            }
+                                            // (Into the grade chosen above, when it's another.)
+                                            AbstractButton {
+                                                visible: (chip.modelData.c.grade || "") !== root.pickGrade
+                                                implicitWidth: 24; implicitHeight: 24
+                                                hoverEnabled: true
+                                                ToolTip.visible: hovered
+                                                ToolTip.delay: 400
+                                                ToolTip.text: "Move to " + root.gradeFr(root.pickGrade) + " · " + root.gradeLabel(root.pickGrade)
+                                                onClicked: root.setGrade(chip.modelData.i, root.pickGrade)
+                                                background: Square { radius: Theme.radiusSm; color: parent.hovered ? Theme.surface2 : "transparent" }
+                                                contentItem: Label { text: "⇄"; font.pixelSize: 14; color: Theme.muted; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+                                            }
+                                            AbstractButton {
+                                                implicitWidth: 24; implicitHeight: 24
+                                                hoverEnabled: true
+                                                ToolTip.visible: hovered
+                                                ToolTip.delay: 400
+                                                ToolTip.text: chip.modelData.c.orig ? "Remove (its pages stay in the daftar)" : "Remove"
+                                                onClicked: root.removeClass(chip.modelData.i)
+                                                background: Square { radius: Theme.radiusSm; color: parent.hovered ? Theme.surface2 : "transparent" }
+                                                contentItem: Item { Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted } }
                                             }
                                         }
-                                    }
-                                    Label {
-                                        visible: !chip.editing
-                                        text: chip.modelData.name
-                                        font.pixelSize: 14; font.weight: Font.DemiBold; color: Theme.text
-                                        MouseArea { anchors.fill: parent; onClicked: { chip.editing = true; renameField.text = chip.modelData.name; renameField.forceActiveFocus(); renameField.selectAll() } }
-                                        HoverHandler { cursorShape: Qt.IBeamCursor }
-                                    }
-                                    TextField {
-                                        id: renameField
-                                        visible: chip.editing
-                                        Layout.preferredWidth: Math.max(70, contentWidth + 20)
-                                        font.pixelSize: 14
-                                        color: Theme.text
-                                        background: Rectangle { radius: 5; color: Theme.surface2; border.color: Theme.accent }
-                                        onAccepted: { root.renameClass(chip.index, text); chip.editing = false }
-                                        onActiveFocusChanged: if (!activeFocus && chip.editing) { root.renameClass(chip.index, text); chip.editing = false }
-                                    }
-                                    Label {
-                                        visible: !chip.editing && !!chip.modelData.orig && chip.modelData.orig !== chip.modelData.name
-                                        text: "← " + chip.modelData.orig
-                                        font.pixelSize: 11; color: Theme.muted
-                                    }
-                                    AbstractButton {
-                                        implicitWidth: 24; implicitHeight: 24
-                                        hoverEnabled: true
-                                        ToolTip.visible: hovered
-                                        ToolTip.delay: 400
-                                        ToolTip.text: chip.modelData.orig ? "Remove (its pages stay in the daftar)" : "Remove"
-                                        onClicked: root.removeClass(chip.index)
-                                        background: Square { radius: Theme.radiusSm; color: parent.hovered ? Theme.surface2 : "transparent" }
-                                        contentItem: Item { Icon { anchors.centerIn: parent; name: "close"; size: 14; color: Theme.muted } }
                                     }
                                 }
                             }

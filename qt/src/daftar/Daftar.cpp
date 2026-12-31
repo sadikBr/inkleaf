@@ -95,6 +95,8 @@ QJsonObject Meta::toJson() const {
                 {"timetable", tt},        {"holidays", hs}};
   for (auto it = own.begin(); it != own.end(); ++it) o[it.key()] = it.value();
   if (!classColors.isEmpty()) o["classColors"] = classColors;
+  if (!grades.isEmpty()) o["grades"] = grades;
+  else o.remove("grades");
   if (font != QStringLiteral("sans")) o["font"] = font;
   else o.remove("font");
   if (isTankiit()) {
@@ -126,6 +128,7 @@ Meta Meta::fromJson(const QJsonObject& o) {
   }
   for (const QJsonValue& v : o["holidays"].toArray()) m.holidays.push_back(Holiday::fromJson(v.toObject()));
   m.classColors = o["classColors"].toObject();
+  m.grades = o["grades"].toObject();
   m.variant = o["variant"].toString();
   m.font = o["font"].toString("sans");
   if (m.font.isEmpty()) m.font = "sans";
@@ -133,10 +136,61 @@ Meta Meta::fromJson(const QJsonObject& o) {
   m.tests = std::clamp(marks["tests"].toInt(3), 1, 4);
   m.activities = marks["activities"].toBool(true);
   m.average = marks["average"].toBool(true);
-  static const QStringList known{"kind", "year", "region", "directorate", "school", "teacher", "payroll", "subject", "classes", "timetable", "holidays", "classColors", "variant", "marks", "font"};
+  static const QStringList known{"kind", "year", "region", "directorate", "school", "teacher", "payroll", "subject", "classes", "timetable", "holidays", "classColors", "grades", "variant", "marks", "font"};
   for (auto it = o.begin(); it != o.end(); ++it)
     if (!known.contains(it.key())) m.extra[it.key()] = it.value();
   return m;
+}
+
+QString Meta::gradeOf(const QString& cls) const {
+  const QString g = grades[cls].toString();
+  return !gradeName(g).isEmpty() ? g : guessGrade(cls);
+}
+
+const std::vector<Grade>& grades() {
+  static const std::vector<Grade> g = {
+      {"p1", "المستوى الأول", "1re année"},          {"p2", "المستوى الثاني", "2e année"},       {"p3", "المستوى الثالث", "3e année"},
+      {"p4", "المستوى الرابع", "4e année"},          {"p5", "المستوى الخامس", "5e année"},       {"p6", "المستوى السادس", "6e année"},
+      {"1ac", "الأولى إعدادي", "1re année collège"}, {"2ac", "الثانية إعدادي", "2e année collège"}, {"3ac", "الثالثة إعدادي", "3e année collège"},
+      {"tc", "الجذع المشترك", "Tronc commun"},       {"1bac", "الأولى باكالوريا", "1re Bac"},     {"2bac", "الثانية باكالوريا", "2e Bac"},
+  };
+  return g;
+}
+
+QString gradeName(const QString& id) {
+  for (const Grade& g : grades())
+    if (g.id == id) return g.ar;
+  return {};
+}
+
+QString guessGrade(const QString& cls) {
+  const QString s = cls.trimmed().toUpper();
+  static const QRegularExpression bac(QStringLiteral("^([12])\\s*BAC"));
+  static const QRegularExpression college(QStringLiteral("^([123])\\s*(APIC|AC|ASC|ASCG|AEP|/|-|\\.)"));
+  static const QRegularExpression arabic(QStringLiteral("^(الأولى|الاولى|الثانية|الثالثة)"));
+  if (const auto m = bac.match(s); m.hasMatch()) return m.captured(1) + "bac";
+  if (s.startsWith("TC") || s.startsWith(QStringLiteral("الجذع"))) return "tc";
+  if (const auto m = college.match(s); m.hasMatch()) return m.captured(1) + "ac";
+  if (const auto m = arabic.match(cls.trimmed()); m.hasMatch()) {
+    const QString w = m.captured(1);
+    return w.contains(QStringLiteral("ثالث")) ? "3ac" : w.contains(QStringLiteral("ثاني")) ? "2ac" : "1ac";
+  }
+  return {};
+}
+
+std::vector<std::pair<QString, QStringList>> classesByGrade(const Meta& meta) {
+  std::vector<std::pair<QString, QStringList>> out;
+  for (const Grade& g : grades()) {
+    QStringList in;
+    for (const QString& c : meta.classes)
+      if (meta.gradeOf(c) == g.id) in << c;
+    if (!in.isEmpty()) out.push_back({g.id, in});
+  }
+  QStringList rest;
+  for (const QString& c : meta.classes)
+    if (meta.gradeOf(c).isEmpty()) rest << c;
+  if (!rest.isEmpty()) out.push_back({QString(), rest});
+  return out;
 }
 
 const std::vector<DayName>& days() {
@@ -164,6 +218,35 @@ QString isoDate(const QDate& d) { return QString::number(d.year()) + "-" + pad(d
 
 // --- filling pages in ---------------------------------------------------------------------
 
+std::vector<ed::El> classTableElements(const Meta& meta, double w, double h, int z0) {
+  const draw::TableLayout T = draw::classTableLayout(w, h);
+  std::vector<ed::El> out;
+  auto groups = classesByGrade(meta);
+  // (More grades than rows: the last row takes the rest.)
+  while (int(groups.size()) > T.rows) {
+    auto last = groups.back();
+    groups.pop_back();
+    groups.back().first = groups.back().first.isEmpty() ? last.first : groups.back().first;
+    groups.back().second += last.second;
+  }
+  for (size_t r = 0; r < groups.size(); ++r) {
+    const QString name = gradeName(groups[r].first);
+    const QString cells[] = {name.isEmpty() ? QStringLiteral("أقسام أخرى") : name, groups[r].second.join(QStringLiteral("  ·  ")), QString::number(groups[r].second.size())};
+    for (int c = 0; c < 3; ++c) {
+      const draw::Column& col = T.cols[size_t(c)];
+      const double fs = std::max(8.5, std::min(12.5, (col.x1 - col.x0 - 8) / std::max(1, int(cells[c].size())) * 1.9));
+      ed::El e = text(col.x0 + 4, T.top + double(r) * T.rowH + (T.rowH - fs * 1.35) / 2 + 2.5, col.x1 - col.x0 - 8, cells[c], jsRound(fs * 2) / 2, VALUE);
+      e.z = z0 + double(out.size());
+      e.bold = true;
+      e.align = "center";
+      e.font = "sans";
+      e.role = "daftar-field";
+      out.push_back(std::move(e));
+    }
+  }
+  return out;
+}
+
 std::vector<ed::El> pageElements(const QString& tmpl, const Meta& meta, const QString& cls, double w, double h) {
   const QHash<QString, QString> v = values(meta, cls);
   std::vector<ed::El> out;
@@ -174,8 +257,10 @@ std::vector<ed::El> pageElements(const QString& tmpl, const Meta& meta, const QS
     const double size = std::max(8.5, std::min(13.0, (slot.w / std::max(1, int(value.size()))) * 1.9));
     out.push_back(valueBox(slot, value, jsRound(size * 2) / 2, double(out.size())));
   }
-  if (tmpl == "daftar-timetable")
+  if (tmpl == "daftar-timetable") {
+    for (ed::El& e : classTableElements(meta, w, h, int(out.size()))) out.push_back(std::move(e));
     for (ed::El& e : timetableElements(meta, w, h)) out.push_back(std::move(e));
+  }
   if (tmpl == "daftar-holidays")
     for (ed::El& e : holidayElements(meta, w, h, int(out.size()))) out.push_back(std::move(e));
   useFont(out, meta);
@@ -263,7 +348,6 @@ std::vector<ed::El> posterElements(const Meta& meta, double w, double h, const Q
     const QString subject = draw::isRtl(meta.subject) && !meta.subject.trimmed().startsWith(QStringLiteral("مادة")) ? QStringLiteral("مادة ") + meta.subject.trimmed() : meta.subject.trimmed();
     put(187, L.ribbonY - 7, 420, subject, fit(subject, "book", 30, 400), "#fffaf0", "center", "book");
   }
-  if (!meta.classes.isEmpty()) put(97, L.ribbonY + 42, 600, meta.classes.join(QStringLiteral("  ·  ")), 17, "#4a3f30", "center");
   const draw::Box& b = L.label;
   put(b.x + 20, b.y + 16, b.w - 50, QStringLiteral("الأستاذ(ة)"), 16, draw::shade(color, -0.25), "left");
   if (!meta.teacher.trimmed().isEmpty()) put(b.x + 12, b.y + 44, b.w - 40, meta.teacher, fit(meta.teacher, "sans", 22, b.w - 44), "#2a2419", "center");
@@ -287,7 +371,7 @@ std::vector<ed::El> coverElements(const Meta& meta, double w, double h, const QS
     QString ar, value;
   };
   std::vector<Row> rows;
-  for (const Row& r : {Row{"المؤسسة", meta.school}, Row{"المادة", meta.subject}, Row{"الأستاذ(ة)", meta.teacher}, Row{"الأقسام", meta.classes.join("  ·  ")}})
+  for (const Row& r : {Row{"المؤسسة", meta.school}, Row{"المادة", meta.subject}, Row{"الأستاذ(ة)", meta.teacher}})
     if (!r.value.isEmpty()) rows.push_back(r);
   const double x = p.x + 44;
   const double rw = p.w - 88;
